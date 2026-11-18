@@ -64,6 +64,10 @@ class TestIngredientRules:
         bad = [Ingredient(name="Мука", amount=1, unit="щепотка")]
         assert "ingredients" in fields(validate(make_recipe(ingredients=bad)))
 
+    def test_ingredient_name_longer_than_100_is_rejected(self) -> None:
+        bad = [Ingredient(name="м" * 101, amount=1, unit="г")]
+        assert "ingredients" in fields(validate(make_recipe(ingredients=bad)))
+
 
 class TestOptionalFields:
     def test_more_than_ten_tags_is_rejected(self) -> None:
