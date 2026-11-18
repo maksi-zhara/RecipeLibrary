@@ -4,6 +4,7 @@
 """
 
 from dataclasses import dataclass, field
+from datetime import datetime
 
 DEFAULT_CATEGORY = "Без категории"
 DEFAULT_SERVINGS = 4
@@ -37,3 +38,4 @@ class Recipe:
     servings: int = DEFAULT_SERVINGS
     photo_path: str | None = None
     note: str | None = None
+    added_at: datetime | None = None
