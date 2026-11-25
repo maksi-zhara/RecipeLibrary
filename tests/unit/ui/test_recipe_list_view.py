@@ -48,3 +48,15 @@ def test_sort_change_triggers_sort(view, controller) -> None:  # type: ignore[no
 def test_category_toggle_triggers_filter(view, controller) -> None:  # type: ignore[no-untyped-def]
     view.categories.set_selected(["Супы"])
     controller.set_categories.assert_called_with(["Супы"])
+
+
+def test_empty_state_message_shown_when_no_results(view, model) -> None:  # type: ignore[no-untyped-def]
+    assert view.empty_label.text() == "Ничего не найдено"
+    assert view.empty_label.isHidden() is False
+
+
+def test_empty_state_message_hidden_with_results(view, model) -> None:  # type: ignore[no-untyped-def]
+    from recipelib.domain.recipe import Ingredient, Recipe
+
+    model.set_recipes([Recipe(title="Борщ", ingredients=[Ingredient(name="X")], steps=["ш"])])
+    assert view.empty_label.isHidden() is True

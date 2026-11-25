@@ -3,6 +3,7 @@
 from PySide6.QtWidgets import (
     QComboBox,
     QHBoxLayout,
+    QLabel,
     QLineEdit,
     QListView,
     QVBoxLayout,
@@ -22,6 +23,8 @@ SORT_OPTIONS: tuple[tuple[str, SortKey, bool], ...] = (
     ("Время приготовления (по возрастанию)", SortKey.COOKING_TIME, False),
     ("Время приготовления (по убыванию)", SortKey.COOKING_TIME, True),
 )
+
+NOT_FOUND_MESSAGE = "Ничего не найдено"
 
 
 class RecipeListView(QWidget):
@@ -43,6 +46,7 @@ class RecipeListView(QWidget):
             self.sort.addItem(label)
         self.list = QListView()
         self.list.setModel(model)
+        self.empty_label = QLabel(NOT_FOUND_MESSAGE)
 
         controls = QHBoxLayout()
         controls.addWidget(self.search)
@@ -51,11 +55,17 @@ class RecipeListView(QWidget):
         layout = QVBoxLayout(self)
         layout.addLayout(controls)
         layout.addWidget(self.categories)
+        layout.addWidget(self.empty_label)
         layout.addWidget(self.list)
 
         self.search.textChanged.connect(controller.set_query)
         self.categories.selection_changed.connect(controller.set_categories)
         self.sort.currentIndexChanged.connect(self._apply_sort)
+        model.modelReset.connect(self._update_empty_state)
+        self._update_empty_state()
+
+    def _update_empty_state(self) -> None:
+        self.empty_label.setVisible(self.list.model().rowCount() == 0)
 
     def _apply_sort(self, index: int) -> None:
         _label, key, descending = SORT_OPTIONS[index]
