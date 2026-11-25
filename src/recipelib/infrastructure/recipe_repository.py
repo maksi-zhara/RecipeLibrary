@@ -2,6 +2,9 @@
 
 Отвечает за отображение между доменной моделью ``Recipe`` и таблицами
 ``recipes`` / ``ingredients`` / ``steps`` / ``tags``.
+
+Чтение списков выполняется групповыми выборками (по одной на дочернюю таблицу),
+чтобы не порождать N+1 запросов при больших коллекциях (NFR-01).
 """
 
 import sqlite3
@@ -16,6 +19,12 @@ _RECIPE_COLUMNS = (
     "added_at, is_favorite, is_deleted, search_text"
 )
 _SELECT_COLUMNS = f"id, {_RECIPE_COLUMNS}"
+
+_INGREDIENTS_QUERY = (
+    "SELECT recipe_id, name, amount, unit FROM ingredients ORDER BY recipe_id, position"
+)
+_STEPS_QUERY = "SELECT recipe_id, text FROM steps ORDER BY recipe_id, position"
+_TAGS_QUERY = "SELECT recipe_id, name FROM tags ORDER BY recipe_id, name"
 
 
 class RecipeRepository:
@@ -44,13 +53,13 @@ class RecipeRepository:
         ).fetchone()
         if row is None:
             return None
-        return self._build(recipe_id, row)
+        ingredients, steps, tags = self._children_for(recipe_id)
+        return self._build(row, ingredients, steps, tags)
 
     def list_all(self, *, include_deleted: bool = False) -> list[Recipe]:
         """Вернуть рецепты; по умолчанию без корзины."""
         where = "" if include_deleted else " WHERE is_deleted = 0"
-        rows = self._connection.execute(f"SELECT {_SELECT_COLUMNS} FROM recipes{where}").fetchall()
-        return [self._build(int(row["id"]), row) for row in rows]
+        return self._load(where)
 
     def find_ids_by_text(self, query: str) -> list[int]:
         """Идентификаторы неудалённых рецептов, чей поисковый текст содержит запрос (FR-04).
@@ -88,17 +97,11 @@ class RecipeRepository:
 
     def list_favorites(self) -> list[Recipe]:
         """Избранные рецепты, без корзины (FR-09)."""
-        rows = self._connection.execute(
-            f"SELECT {_SELECT_COLUMNS} FROM recipes WHERE is_deleted = 0 AND is_favorite = 1"
-        ).fetchall()
-        return [self._build(int(row["id"]), row) for row in rows]
+        return self._load(" WHERE is_deleted = 0 AND is_favorite = 1")
 
     def list_trash(self) -> list[Recipe]:
         """Рецепты в корзине (FR-08)."""
-        rows = self._connection.execute(
-            f"SELECT {_SELECT_COLUMNS} FROM recipes WHERE is_deleted = 1"
-        ).fetchall()
-        return [self._build(int(row["id"]), row) for row in rows]
+        return self._load(" WHERE is_deleted = 1")
 
     def update(self, recipe_id: int, recipe: Recipe) -> None:
         """Заменить поля рецепта и его дочерние записи (атомарно)."""
@@ -118,6 +121,42 @@ class RecipeRepository:
         """Удалить рецепт (дочерние записи уходят каскадом)."""
         with self._connection:
             self._connection.execute("DELETE FROM recipes WHERE id = ?", (recipe_id,))
+
+    def _load(self, where: str) -> list[Recipe]:
+        rows = self._connection.execute(f"SELECT {_SELECT_COLUMNS} FROM recipes{where}").fetchall()
+        ingredients = self._group(_INGREDIENTS_QUERY)
+        steps = self._group(_STEPS_QUERY)
+        tags = self._group(_TAGS_QUERY)
+        return [
+            self._build(
+                row,
+                ingredients.get(int(row["id"]), []),
+                steps.get(int(row["id"]), []),
+                tags.get(int(row["id"]), []),
+            )
+            for row in rows
+        ]
+
+    def _group(self, query: str) -> dict[int, list[sqlite3.Row]]:
+        grouped: dict[int, list[sqlite3.Row]] = {}
+        for row in self._connection.execute(query).fetchall():
+            grouped.setdefault(int(row["recipe_id"]), []).append(row)
+        return grouped
+
+    def _children_for(
+        self, recipe_id: int
+    ) -> tuple[list[sqlite3.Row], list[sqlite3.Row], list[sqlite3.Row]]:
+        ingredients = self._connection.execute(
+            "SELECT name, amount, unit FROM ingredients WHERE recipe_id = ? ORDER BY position",
+            (recipe_id,),
+        ).fetchall()
+        steps = self._connection.execute(
+            "SELECT text FROM steps WHERE recipe_id = ? ORDER BY position", (recipe_id,)
+        ).fetchall()
+        tags = self._connection.execute(
+            "SELECT name FROM tags WHERE recipe_id = ? ORDER BY name", (recipe_id,)
+        ).fetchall()
+        return ingredients, steps, tags
 
     def _insert_children(self, recipe_id: int, recipe: Recipe) -> None:
         if recipe.ingredients:
@@ -140,34 +179,24 @@ class RecipeRepository:
                 [(recipe_id, tag) for tag in recipe.tags],
             )
 
-    def _build(self, recipe_id: int, row: sqlite3.Row) -> Recipe:
-        ingredients = [
-            Ingredient(name=item["name"], amount=item["amount"], unit=item["unit"])
-            for item in self._connection.execute(
-                "SELECT name, amount, unit FROM ingredients WHERE recipe_id = ? ORDER BY position",
-                (recipe_id,),
-            ).fetchall()
-        ]
-        steps = [
-            item["text"]
-            for item in self._connection.execute(
-                "SELECT text FROM steps WHERE recipe_id = ? ORDER BY position", (recipe_id,)
-            ).fetchall()
-        ]
-        tags = [
-            item["name"]
-            for item in self._connection.execute(
-                "SELECT name FROM tags WHERE recipe_id = ? ORDER BY name", (recipe_id,)
-            ).fetchall()
-        ]
+    def _build(
+        self,
+        row: sqlite3.Row,
+        ingredient_rows: list[sqlite3.Row],
+        step_rows: list[sqlite3.Row],
+        tag_rows: list[sqlite3.Row],
+    ) -> Recipe:
         added_at = row["added_at"]
         return Recipe(
-            id=recipe_id,
+            id=int(row["id"]),
             title=row["title"],
-            ingredients=ingredients,
-            steps=steps,
+            ingredients=[
+                Ingredient(name=item["name"], amount=item["amount"], unit=item["unit"])
+                for item in ingredient_rows
+            ],
+            steps=[item["text"] for item in step_rows],
+            tags=[item["name"] for item in tag_rows],
             category=row["category"],
-            tags=tags,
             cooking_time=row["cooking_time"],
             servings=row["servings"],
             photo_path=row["photo_name"],
