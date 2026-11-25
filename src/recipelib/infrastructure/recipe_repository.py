@@ -25,15 +25,16 @@ class RecipeRepository:
         self._connection = connection
 
     def add(self, recipe: Recipe) -> int:
-        """Вставить рецепт и вернуть присвоенный идентификатор."""
-        cursor = self._connection.execute(
-            f"INSERT INTO recipes ({_RECIPE_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            _recipe_params(recipe),
-        )
-        recipe_id = cursor.lastrowid
-        if recipe_id is None:
-            raise RuntimeError("SQLite не вернул идентификатор вставленной строки")
-        self._insert_children(recipe_id, recipe)
+        """Вставить рецепт и вернуть присвоенный идентификатор (атомарно)."""
+        with self._connection:
+            cursor = self._connection.execute(
+                f"INSERT INTO recipes ({_RECIPE_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                _recipe_params(recipe),
+            )
+            recipe_id = cursor.lastrowid
+            if recipe_id is None:
+                raise RuntimeError("SQLite не вернул идентификатор вставленной строки")
+            self._insert_children(recipe_id, recipe)
         return recipe_id
 
     def get(self, recipe_id: int) -> Recipe | None:
@@ -70,17 +71,20 @@ class RecipeRepository:
 
     def soft_delete(self, recipe_id: int) -> None:
         """Переместить рецепт в корзину (FR-08)."""
-        self._connection.execute("UPDATE recipes SET is_deleted = 1 WHERE id = ?", (recipe_id,))
+        with self._connection:
+            self._connection.execute("UPDATE recipes SET is_deleted = 1 WHERE id = ?", (recipe_id,))
 
     def restore(self, recipe_id: int) -> None:
         """Восстановить рецепт из корзины (FR-08)."""
-        self._connection.execute("UPDATE recipes SET is_deleted = 0 WHERE id = ?", (recipe_id,))
+        with self._connection:
+            self._connection.execute("UPDATE recipes SET is_deleted = 0 WHERE id = ?", (recipe_id,))
 
     def set_favorite(self, recipe_id: int, is_favorite: bool) -> None:
         """Отметить или снять отметку «Избранное» (FR-09)."""
-        self._connection.execute(
-            "UPDATE recipes SET is_favorite = ? WHERE id = ?", (int(is_favorite), recipe_id)
-        )
+        with self._connection:
+            self._connection.execute(
+                "UPDATE recipes SET is_favorite = ? WHERE id = ?", (int(is_favorite), recipe_id)
+            )
 
     def list_favorites(self) -> list[Recipe]:
         """Избранные рецепты, без корзины (FR-09)."""
@@ -97,21 +101,23 @@ class RecipeRepository:
         return [self._build(int(row["id"]), row) for row in rows]
 
     def update(self, recipe_id: int, recipe: Recipe) -> None:
-        """Заменить поля рецепта и его дочерние записи."""
-        self._connection.execute(
-            "UPDATE recipes SET "
-            "title = ?, category = ?, cooking_time = ?, servings = ?, note = ?, "
-            "photo_name = ?, added_at = ?, is_favorite = ?, is_deleted = ?, search_text = ? "
-            "WHERE id = ?",
-            (*_recipe_params(recipe), recipe_id),
-        )
-        for table in ("ingredients", "steps", "tags"):
-            self._connection.execute(f"DELETE FROM {table} WHERE recipe_id = ?", (recipe_id,))
-        self._insert_children(recipe_id, recipe)
+        """Заменить поля рецепта и его дочерние записи (атомарно)."""
+        with self._connection:
+            self._connection.execute(
+                "UPDATE recipes SET "
+                "title = ?, category = ?, cooking_time = ?, servings = ?, note = ?, "
+                "photo_name = ?, added_at = ?, is_favorite = ?, is_deleted = ?, search_text = ? "
+                "WHERE id = ?",
+                (*_recipe_params(recipe), recipe_id),
+            )
+            for table in ("ingredients", "steps", "tags"):
+                self._connection.execute(f"DELETE FROM {table} WHERE recipe_id = ?", (recipe_id,))
+            self._insert_children(recipe_id, recipe)
 
     def delete(self, recipe_id: int) -> None:
         """Удалить рецепт (дочерние записи уходят каскадом)."""
-        self._connection.execute("DELETE FROM recipes WHERE id = ?", (recipe_id,))
+        with self._connection:
+            self._connection.execute("DELETE FROM recipes WHERE id = ?", (recipe_id,))
 
     def _insert_children(self, recipe_id: int, recipe: Recipe) -> None:
         if recipe.ingredients:

@@ -203,6 +203,36 @@ class TestFindIdsByText:
         assert "is_deleted = 0" in connection.execute.call_args.args[0]
 
 
+class TestTransactions:
+    def test_add_runs_in_transaction(self) -> None:
+        connection = MagicMock()
+        connection.execute.return_value = cursor(lastrowid=1)
+        RecipeRepository(connection).add(make_recipe())
+        connection.__enter__.assert_called_once()
+        connection.__exit__.assert_called_once()
+
+    def test_update_runs_in_transaction(self) -> None:
+        connection = MagicMock()
+        RecipeRepository(connection).update(1, make_recipe())
+        connection.__enter__.assert_called_once()
+
+    def test_delete_runs_in_transaction(self) -> None:
+        connection = MagicMock()
+        RecipeRepository(connection).delete(1)
+        connection.__enter__.assert_called_once()
+
+    def test_soft_delete_runs_in_transaction(self) -> None:
+        connection = MagicMock()
+        RecipeRepository(connection).soft_delete(1)
+        connection.__enter__.assert_called_once()
+
+    def test_reads_do_not_open_transaction(self) -> None:
+        connection = MagicMock()
+        connection.execute.return_value = cursor(fetchall=[])
+        RecipeRepository(connection).list_all()
+        connection.__enter__.assert_not_called()
+
+
 class TestTrashAndFavorites:
     def test_soft_delete_marks_deleted(self) -> None:
         connection = MagicMock()
