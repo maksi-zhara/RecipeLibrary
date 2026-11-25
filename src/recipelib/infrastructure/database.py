@@ -7,7 +7,7 @@
 import sqlite3
 from pathlib import Path
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 # Миграция с индексом i переводит схему из версии i в версию i + 1.
 MIGRATIONS: tuple[tuple[str, ...], ...] = (
@@ -55,6 +55,14 @@ MIGRATIONS: tuple[tuple[str, ...], ...] = (
         "CREATE INDEX idx_recipes_added_at ON recipes(added_at)",
         "CREATE INDEX idx_recipes_category ON recipes(category)",
         "CREATE INDEX idx_recipes_deleted ON recipes(is_deleted)",
+    ),
+    (
+        """
+        CREATE TABLE drafts (
+            id      INTEGER PRIMARY KEY CHECK (id = 1),
+            payload TEXT NOT NULL
+        )
+        """,
     ),
 )
 

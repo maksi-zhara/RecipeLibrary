@@ -104,8 +104,8 @@ class TestMigrations:
             for call in connection.execute.call_args_list
             if "INSERT OR REPLACE INTO meta" in call.args[0]
         ]
-        assert len(inserts) == 1
-        assert inserts[0].args[1] == (str(SCHEMA_VERSION),)
+        assert len(inserts) == SCHEMA_VERSION
+        assert inserts[-1].args[1] == (str(SCHEMA_VERSION),)
 
     def test_commits_after_migrating(self, connect) -> None:  # type: ignore[no-untyped-def]
         _, connection = connect

@@ -40,7 +40,7 @@ def export_json(recipes: Sequence[Recipe]) -> str:
     """Сериализовать рецепты в JSON с полем версии формата."""
     payload = {
         "schema_version": SCHEMA_VERSION,
-        "recipes": [_recipe_to_dict(recipe) for recipe in recipes],
+        "recipes": [recipe_to_dict(recipe) for recipe in recipes],
     }
     return json.dumps(payload, ensure_ascii=False, indent=2)
 
@@ -49,7 +49,7 @@ def import_json(text: str) -> list[Recipe]:
     """Разобрать JSON-файл, проверив совместимость основной версии формата."""
     payload = json.loads(text)
     _check_version(payload)
-    return [_dict_to_recipe(item) for item in payload.get("recipes", [])]
+    return [recipe_from_dict(item) for item in payload.get("recipes", [])]
 
 
 def merge_recipes(
@@ -88,7 +88,7 @@ def _unique_copy_title(title: str, known_titles: set[str]) -> str:
     return candidate
 
 
-def _recipe_to_dict(recipe: Recipe) -> dict[str, Any]:
+def recipe_to_dict(recipe: Recipe) -> dict[str, Any]:
     return {
         "title": recipe.title,
         "ingredients": [
@@ -105,7 +105,7 @@ def _recipe_to_dict(recipe: Recipe) -> dict[str, Any]:
     }
 
 
-def _dict_to_recipe(data: dict[str, Any]) -> Recipe:
+def recipe_from_dict(data: dict[str, Any]) -> Recipe:
     added_at = data.get("added_at")
     return Recipe(
         title=data["title"],
