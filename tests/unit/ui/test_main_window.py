@@ -1,15 +1,24 @@
-"""Тесты главного окна."""
+"""Тесты действий главного окна."""
 
+from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
 
+from recipelib.application.transfer_service import ImportSummary
 from recipelib.domain.recipe import Ingredient, Recipe
 from recipelib.ui.main_window import WINDOW_TITLE, MainWindow
 
 
-def make_recipe(title: str = "Борщ") -> Recipe:
-    return Recipe(title=title, ingredients=[Ingredient(name="Свёкла")], steps=["шаг"])
+def make_recipe(title: str = "Борщ", **overrides: object) -> Recipe:
+    base: dict[str, object] = {
+        "id": 1,
+        "title": title,
+        "ingredients": [Ingredient(name="Свёкла")],
+        "steps": ["шаг"],
+    }
+    base.update(overrides)
+    return Recipe(**base)  # type: ignore[arg-type]
 
 
 @pytest.fixture
@@ -24,16 +33,71 @@ def window(context: MagicMock, qtbot):  # type: ignore[no-untyped-def]
     return widget
 
 
-def test_window_title(window) -> None:  # type: ignore[no-untyped-def]
-    assert window.windowTitle() == WINDOW_TITLE
+class TestBasic:
+    def test_window_title(self, window) -> None:  # type: ignore[no-untyped-def]
+        assert window.windowTitle() == WINDOW_TITLE
+
+    def test_central_widget_is_list_view(self, window) -> None:  # type: ignore[no-untyped-def]
+        assert window.centralWidget() is window.view
+
+    def test_model_filled_on_start(self, context: MagicMock, qtbot) -> None:  # type: ignore[no-untyped-def]
+        context.recipes.search.return_value = [make_recipe("Борщ"), make_recipe("Щи")]
+        widget = MainWindow(context)
+        qtbot.addWidget(widget)
+        assert widget.model.rowCount() == 2
 
 
-def test_central_widget_is_list_view(window) -> None:  # type: ignore[no-untyped-def]
-    assert window.centralWidget() is window.view
+class TestViews:
+    def test_show_favorites(self, window, context: MagicMock) -> None:  # type: ignore[no-untyped-def]
+        context.recipes.favorites.return_value = [make_recipe("Борщ")]
+        window.show_favorites()
+        assert window.model.rowCount() == 1
+
+    def test_show_trash(self, window, context: MagicMock) -> None:  # type: ignore[no-untyped-def]
+        context.recipes.trash.return_value = [make_recipe("Борщ")]
+        window.show_trash()
+        assert window.model.rowCount() == 1
 
 
-def test_model_filled_on_start(context: MagicMock, qtbot) -> None:  # type: ignore[no-untyped-def]
-    context.recipes.search.return_value = [make_recipe("Борщ"), make_recipe("Щи")]
-    window = MainWindow(context)
-    qtbot.addWidget(window)
-    assert window.model.rowCount() == 2
+class TestActions:
+    def test_move_to_trash(self, window, context: MagicMock) -> None:  # type: ignore[no-untyped-def]
+        window.move_to_trash(make_recipe(id=5))
+        context.recipes.move_to_trash.assert_called_once_with(5)
+
+    def test_restore(self, window, context: MagicMock) -> None:  # type: ignore[no-untyped-def]
+        window.restore(make_recipe(id=5))
+        context.recipes.restore.assert_called_once_with(5)
+
+    def test_toggle_favorite_turns_on(self, window, context: MagicMock) -> None:  # type: ignore[no-untyped-def]
+        window.toggle_favorite(make_recipe(id=5, is_favorite=False))
+        context.recipes.set_favorite.assert_called_once_with(5, True)
+
+    def test_toggle_favorite_turns_off(self, window, context: MagicMock) -> None:  # type: ignore[no-untyped-def]
+        window.toggle_favorite(make_recipe(id=5, is_favorite=True))
+        context.recipes.set_favorite.assert_called_once_with(5, False)
+
+    def test_missing_id_is_rejected(self, window) -> None:  # type: ignore[no-untyped-def]
+        with pytest.raises(ValueError, match="идентификатор"):
+            window.move_to_trash(make_recipe(id=None))
+
+    def test_attach_photo(self, window, context: MagicMock) -> None:  # type: ignore[no-untyped-def]
+        context.photos.attach.return_value = "5.jpg"
+        assert window.attach_photo(make_recipe(id=5), "/tmp/p.jpg") == "5.jpg"
+
+
+class TestTransfer:
+    def test_export_writes_file(self, window, context: MagicMock, tmp_path: Path) -> None:
+        context.transfers.export_all.return_value = "{}"
+        target = tmp_path / "out.json"
+        window.export_recipes(target)
+        assert target.read_text(encoding="utf-8") == "{}"
+
+    def test_import_reads_file_and_refreshes(
+        self, window, context: MagicMock, tmp_path: Path
+    ) -> None:
+        context.transfers.import_text.return_value = ImportSummary(added=1)
+        source = tmp_path / "in.json"
+        source.write_text('{"schema_version": "1.0", "recipes": []}', encoding="utf-8")
+        summary = window.import_recipes(source)
+        assert summary.added == 1
+        context.transfers.import_text.assert_called_once()

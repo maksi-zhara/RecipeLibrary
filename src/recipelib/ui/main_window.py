@@ -1,7 +1,12 @@
 """Главное окно приложения."""
 
-from PySide6.QtWidgets import QMainWindow, QWidget
+from pathlib import Path
 
+from PySide6.QtWidgets import QFileDialog, QMainWindow, QWidget
+
+from recipelib.application.transfer_service import ImportSummary
+from recipelib.domain.import_export import DuplicateStrategy
+from recipelib.domain.recipe import Recipe
 from recipelib.ui.bootstrap import AppContext
 from recipelib.ui.recipe_list_controller import RecipeListController
 from recipelib.ui.recipe_list_model import RecipeListModel
@@ -11,7 +16,7 @@ WINDOW_TITLE = "Библиотека рецептов"
 
 
 class MainWindow(QMainWindow):
-    """Окно со списком рецептов и элементами управления."""
+    """Окно со списком рецептов, меню и действиями."""
 
     def __init__(self, context: AppContext, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -21,4 +26,80 @@ class MainWindow(QMainWindow):
         self.controller = RecipeListController(context.recipes, self.model)
         self.view = RecipeListView(self.controller, self.model)
         self.setCentralWidget(self.view)
+        self._build_menu()
+        self.show_all()
+
+    def _build_menu(self) -> None:
+        file_menu = self.menuBar().addMenu("Файл")
+        file_menu.addAction("Импорт…", self.import_via_dialog)
+        file_menu.addAction("Экспорт…", self.export_via_dialog)
+        view_menu = self.menuBar().addMenu("Вид")
+        view_menu.addAction("Все рецепты", self.show_all)
+        view_menu.addAction("Избранное", self.show_favorites)
+        view_menu.addAction("Корзина", self.show_trash)
+
+    def show_all(self) -> None:
+        """Показать все рецепты (FR-03)."""
         self.controller.refresh()
+
+    def show_favorites(self) -> None:
+        """Показать избранное (FR-09)."""
+        self.model.set_recipes(self.context.recipes.favorites())
+
+    def show_trash(self) -> None:
+        """Показать корзину (FR-08)."""
+        self.model.set_recipes(self.context.recipes.trash())
+
+    def move_to_trash(self, recipe: Recipe) -> None:
+        """Удалить рецепт в корзину и обновить список (FR-08)."""
+        if recipe.id is None:
+            raise ValueError("У рецепта отсутствует идентификатор")
+        self.context.recipes.move_to_trash(recipe.id)
+        self.controller.refresh()
+
+    def restore(self, recipe: Recipe) -> None:
+        """Восстановить рецепт из корзины (FR-08)."""
+        if recipe.id is None:
+            raise ValueError("У рецепта отсутствует идентификатор")
+        self.context.recipes.restore(recipe.id)
+        self.show_trash()
+
+    def toggle_favorite(self, recipe: Recipe) -> None:
+        """Переключить отметку «Избранное» (FR-09)."""
+        if recipe.id is None:
+            raise ValueError("У рецепта отсутствует идентификатор")
+        self.context.recipes.set_favorite(recipe.id, not recipe.is_favorite)
+        self.controller.refresh()
+
+    def attach_photo(self, recipe: Recipe, source: str | Path) -> str:
+        """Привязать фотографию к рецепту (FR-13)."""
+        if recipe.id is None:
+            raise ValueError("У рецепта отсутствует идентификатор")
+        name = self.context.photos.attach(recipe.id, source)
+        self.controller.refresh()
+        return name
+
+    def import_recipes(
+        self, path: str | Path, strategy: DuplicateStrategy = DuplicateStrategy.COPY
+    ) -> ImportSummary:
+        """Импортировать рецепты из файла (FR-11)."""
+        text = Path(path).read_text(encoding="utf-8")
+        summary = self.context.transfers.import_text(text, strategy)
+        self.controller.refresh()
+        return summary
+
+    def export_recipes(self, path: str | Path) -> None:
+        """Экспортировать рецепты в файл (FR-12)."""
+        Path(path).write_text(self.context.transfers.export_all(), encoding="utf-8")
+
+    def import_via_dialog(self) -> None:
+        """Выбрать файл и импортировать (FR-11)."""
+        path, _ = QFileDialog.getOpenFileName(self, "Импорт рецептов", "", "JSON (*.json)")
+        if path:
+            self.import_recipes(path)
+
+    def export_via_dialog(self) -> None:
+        """Выбрать файл и экспортировать (FR-12)."""
+        path, _ = QFileDialog.getSaveFileName(self, "Экспорт рецептов", "", "JSON (*.json)")
+        if path:
+            self.export_recipes(path)
