@@ -7,6 +7,7 @@
 import sqlite3
 from datetime import datetime
 
+from recipelib.domain.normalization import normalize
 from recipelib.domain.recipe import Ingredient, Recipe
 from recipelib.domain.search_index import build_search_text
 
@@ -49,6 +50,23 @@ class RecipeRepository:
         where = "" if include_deleted else " WHERE is_deleted = 0"
         rows = self._connection.execute(f"SELECT {_SELECT_COLUMNS} FROM recipes{where}").fetchall()
         return [self._build(int(row["id"]), row) for row in rows]
+
+    def find_ids_by_text(self, query: str) -> list[int]:
+        """Идентификаторы неудалённых рецептов, чей поисковый текст содержит запрос (FR-04).
+
+        Пустой запрос возвращает все рецепты. Спецсимволы LIKE экранируются.
+        """
+        needle = normalize(query)
+        if not needle:
+            rows = self._connection.execute(
+                "SELECT id FROM recipes WHERE is_deleted = 0"
+            ).fetchall()
+        else:
+            rows = self._connection.execute(
+                "SELECT id FROM recipes WHERE is_deleted = 0 AND search_text LIKE ? ESCAPE '\\'",
+                (f"%{_escape_like(needle)}%",),
+            ).fetchall()
+        return [int(row["id"]) for row in rows]
 
     def update(self, recipe_id: int, recipe: Recipe) -> None:
         """Заменить поля рецепта и его дочерние записи."""
@@ -124,6 +142,11 @@ class RecipeRepository:
             is_favorite=bool(row["is_favorite"]),
             is_deleted=bool(row["is_deleted"]),
         )
+
+
+def _escape_like(value: str) -> str:
+    """Экранировать спецсимволы LIKE (``%`` и ``_``) для использования с ESCAPE."""
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
 def _recipe_params(recipe: Recipe) -> tuple[object, ...]:

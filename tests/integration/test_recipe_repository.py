@@ -168,3 +168,36 @@ class TestDelete:
         RecipeRepository(connection).delete(9)
         delete = statements(connection, "DELETE FROM recipes")[0]
         assert delete.args[1] == (9,)
+
+
+class TestFindIdsByText:
+    def test_returns_ids(self) -> None:
+        connection = MagicMock()
+        connection.execute.return_value = cursor(fetchall=[{"id": 1}, {"id": 2}])
+        assert RecipeRepository(connection).find_ids_by_text("борщ") == [1, 2]
+
+    def test_normalizes_query(self) -> None:
+        connection = MagicMock()
+        connection.execute.return_value = cursor(fetchall=[])
+        RecipeRepository(connection).find_ids_by_text("Свёкла")
+        assert connection.execute.call_args.args[1] == ("%свекла%",)
+
+    def test_escapes_like_wildcards(self) -> None:
+        connection = MagicMock()
+        connection.execute.return_value = cursor(fetchall=[])
+        RecipeRepository(connection).find_ids_by_text("100%_x")
+        assert connection.execute.call_args.args[1] == ("%100\\%\\_x%",)
+
+    def test_empty_query_selects_all_without_like(self) -> None:
+        connection = MagicMock()
+        connection.execute.return_value = cursor(fetchall=[])
+        RecipeRepository(connection).find_ids_by_text("   ")
+        sql = connection.execute.call_args.args[0]
+        assert "LIKE" not in sql
+        assert "is_deleted = 0" in sql
+
+    def test_excludes_deleted(self) -> None:
+        connection = MagicMock()
+        connection.execute.return_value = cursor(fetchall=[])
+        RecipeRepository(connection).find_ids_by_text("борщ")
+        assert "is_deleted = 0" in connection.execute.call_args.args[0]
