@@ -3,6 +3,7 @@
 Сценарии зависят от этих протоколов, а не от конкретной SQLite-реализации.
 """
 
+from pathlib import Path
 from typing import Protocol
 
 from recipelib.domain.recipe import Recipe
@@ -42,3 +43,17 @@ class DraftRepository(Protocol):
     def load(self) -> Recipe | None: ...
 
     def clear(self) -> None: ...
+
+
+class PhotoStorage(Protocol):
+    """Файловое хранилище фотографий (FR-13)."""
+
+    def save(self, source: str | Path, recipe_id: int) -> str: ...
+
+    def load(self, name: str) -> bytes: ...
+
+    def path(self, name: str) -> Path: ...
+
+    def exists(self, name: str) -> bool: ...
+
+    def delete(self, name: str) -> None: ...
