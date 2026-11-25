@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    name: Тесты (Linux, headless)
+    runs-on: ubuntu-latest
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - name: Установить зависимости
+        run: uv sync --frozen
+      - name: Линтер
+        run: uv run ruff check .
+      - name: Формат
+        run: uv run ruff format --check .
+      - name: Типы
+        run: uv run mypy
+      - name: Тесты
+        run: uv run pytest
+
+  build-windows:
+    name: Сборка .exe (Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - name: Установить зависимости
+        run: uv sync --frozen
+      - name: Собрать исполняемый файл
+        run: >
+          uv run pyinstaller --noconfirm --windowed --name RecipeLibrary
+          src/recipelib/ui/app.py
+      - name: Выгрузить артефакт
+        uses: actions/upload-artifact@v4
+        with:
+          name: RecipeLibrary-windows
+          path: dist/RecipeLibrary
