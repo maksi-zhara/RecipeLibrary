@@ -39,3 +39,6 @@ class Recipe:
     photo_path: str | None = None
     note: str | None = None
     added_at: datetime | None = None
+    is_favorite: bool = False
+    is_deleted: bool = False
+    id: int | None = None
