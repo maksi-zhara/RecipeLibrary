@@ -72,14 +72,14 @@ def merge_recipes(
             index = next(i for i, current in enumerate(result) if normalize(current.title) == key)
             result[index] = recipe
         else:  # DuplicateStrategy.COPY
-            copy_title = _unique_copy_title(recipe.title, known_titles)
+            copy_title = unique_copy_title(recipe.title, known_titles)
             result.append(replace(recipe, title=copy_title))
             known_titles.add(normalize(copy_title))
 
     return result
 
 
-def _unique_copy_title(title: str, known_titles: set[str]) -> str:
+def unique_copy_title(title: str, known_titles: set[str]) -> str:
     candidate = f"{title} (копия)"
     counter = 2
     while normalize(candidate) in known_titles:
