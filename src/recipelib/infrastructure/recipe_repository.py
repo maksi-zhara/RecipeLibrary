@@ -68,6 +68,34 @@ class RecipeRepository:
             ).fetchall()
         return [int(row["id"]) for row in rows]
 
+    def soft_delete(self, recipe_id: int) -> None:
+        """Переместить рецепт в корзину (FR-08)."""
+        self._connection.execute("UPDATE recipes SET is_deleted = 1 WHERE id = ?", (recipe_id,))
+
+    def restore(self, recipe_id: int) -> None:
+        """Восстановить рецепт из корзины (FR-08)."""
+        self._connection.execute("UPDATE recipes SET is_deleted = 0 WHERE id = ?", (recipe_id,))
+
+    def set_favorite(self, recipe_id: int, is_favorite: bool) -> None:
+        """Отметить или снять отметку «Избранное» (FR-09)."""
+        self._connection.execute(
+            "UPDATE recipes SET is_favorite = ? WHERE id = ?", (int(is_favorite), recipe_id)
+        )
+
+    def list_favorites(self) -> list[Recipe]:
+        """Избранные рецепты, без корзины (FR-09)."""
+        rows = self._connection.execute(
+            f"SELECT {_SELECT_COLUMNS} FROM recipes WHERE is_deleted = 0 AND is_favorite = 1"
+        ).fetchall()
+        return [self._build(int(row["id"]), row) for row in rows]
+
+    def list_trash(self) -> list[Recipe]:
+        """Рецепты в корзине (FR-08)."""
+        rows = self._connection.execute(
+            f"SELECT {_SELECT_COLUMNS} FROM recipes WHERE is_deleted = 1"
+        ).fetchall()
+        return [self._build(int(row["id"]), row) for row in rows]
+
     def update(self, recipe_id: int, recipe: Recipe) -> None:
         """Заменить поля рецепта и его дочерние записи."""
         self._connection.execute(

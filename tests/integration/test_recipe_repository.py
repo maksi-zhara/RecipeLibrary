@@ -201,3 +201,37 @@ class TestFindIdsByText:
         connection.execute.return_value = cursor(fetchall=[])
         RecipeRepository(connection).find_ids_by_text("борщ")
         assert "is_deleted = 0" in connection.execute.call_args.args[0]
+
+
+class TestTrashAndFavorites:
+    def test_soft_delete_marks_deleted(self) -> None:
+        connection = MagicMock()
+        RecipeRepository(connection).soft_delete(3)
+        update = statements(connection, "UPDATE recipes SET is_deleted = 1")[0]
+        assert update.args[1] == (3,)
+
+    def test_restore_clears_deleted(self) -> None:
+        connection = MagicMock()
+        RecipeRepository(connection).restore(3)
+        update = statements(connection, "UPDATE recipes SET is_deleted = 0")[0]
+        assert update.args[1] == (3,)
+
+    def test_set_favorite_stores_flag(self) -> None:
+        connection = MagicMock()
+        RecipeRepository(connection).set_favorite(3, True)
+        update = statements(connection, "UPDATE recipes SET is_favorite")[0]
+        assert update.args[1] == (1, 3)
+
+    def test_list_favorites_filters_by_flag(self) -> None:
+        connection = MagicMock()
+        connection.execute.return_value = cursor(fetchall=[])
+        RecipeRepository(connection).list_favorites()
+        sql = statements(connection, "SELECT")[0].args[0]
+        assert "is_favorite = 1" in sql
+        assert "is_deleted = 0" in sql
+
+    def test_list_trash_filters_by_deleted(self) -> None:
+        connection = MagicMock()
+        connection.execute.return_value = cursor(fetchall=[])
+        RecipeRepository(connection).list_trash()
+        assert "is_deleted = 1" in statements(connection, "SELECT")[0].args[0]
