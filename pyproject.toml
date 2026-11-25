@@ -46,6 +46,10 @@ select = ["E", "F", "I", "N", "UP", "B", "SIM", "PT", "RUF"]
 # «неоднозначные» Unicode-символы не являются ошибкой.
 ignore = ["RUF001", "RUF002", "RUF003"]
 
+[tool.ruff.lint.per-file-ignores]
+# Qt-переопределения используют camelCase и вызовы в аргументах по умолчанию.
+"src/recipelib/ui/*.py" = ["N802", "N815", "B008"]
+
 [tool.mypy]
 python_version = "3.12"
 mypy_path = "src"
