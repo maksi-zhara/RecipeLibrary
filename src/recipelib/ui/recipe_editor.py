@@ -55,6 +55,11 @@ class RecipeEditorController(QObject):
     def autosave_interval_ms(self) -> int:
         return self._timer.interval()
 
+    @property
+    def is_autosaving(self) -> bool:
+        """Идёт ли автосохранение черновика."""
+        return self._timer.isActive()
+
     def edit(self, recipe: Recipe) -> None:
         """Зафиксировать новое состояние рецепта в истории (FR-07)."""
         self._history.do(recipe)

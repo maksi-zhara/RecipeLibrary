@@ -31,8 +31,13 @@ def service() -> MagicMock:
 
 
 @pytest.fixture
-def controller(service: MagicMock) -> RecipeEditorController:
-    return RecipeEditorController(service, MagicMock(), make_recipe())
+def drafts() -> MagicMock:
+    return MagicMock()
+
+
+@pytest.fixture
+def controller(service: MagicMock, drafts: MagicMock) -> RecipeEditorController:
+    return RecipeEditorController(service, drafts, make_recipe())
 
 
 @pytest.fixture
@@ -110,3 +115,59 @@ class TestSave:
         dialog.title_edit.setText("Щи")
         dialog.save()
         assert service.create.call_args.args[0].title == "Щи"
+
+
+class TestUndoRedo:
+    def test_commit_then_undo(self, dialog) -> None:  # type: ignore[no-untyped-def]
+        dialog.title_edit.setText("Щи")
+        dialog.commit()
+        assert dialog.controller.recipe.title == "Щи"
+        dialog.undo()
+        assert dialog.title_edit.text() == "Борщ"
+
+    def test_redo_restores_change(self, dialog) -> None:  # type: ignore[no-untyped-def]
+        dialog.title_edit.setText("Щи")
+        dialog.commit()
+        dialog.undo()
+        dialog.redo()
+        assert dialog.title_edit.text() == "Щи"
+
+    def test_undo_without_history_is_noop(self, dialog) -> None:  # type: ignore[no-untyped-def]
+        dialog.undo()
+        assert dialog.title_edit.text() == "Борщ"
+
+    def test_commit_ignores_invalid_values(self, dialog) -> None:  # type: ignore[no-untyped-def]
+        dialog.ingredients_table.item(0, 1).setText("много")
+        dialog.commit()
+        assert dialog.controller.recipe.title == "Борщ"
+
+
+class TestServings:
+    def test_recalculates_ingredients(self, dialog) -> None:  # type: ignore[no-untyped-def]
+        dialog.apply_servings(8)
+        assert dialog.ingredients_table.item(0, 1).text() == "400"
+
+    def test_load_does_not_rescale(self, dialog) -> None:  # type: ignore[no-untyped-def]
+        assert dialog.ingredients_table.item(0, 1).text() == "200"
+
+    def test_pieces_not_below_one(self, controller, qtbot) -> None:  # type: ignore[no-untyped-def]
+        controller.edit(make_recipe(ingredients=[Ingredient(name="Яйцо", amount=1, unit="шт.")]))
+        dialog = RecipeEditorDialog(controller)
+        qtbot.addWidget(dialog)
+        dialog.apply_servings(1)
+        assert dialog.ingredients_table.item(0, 1).text() == "1"
+
+
+class TestAutosave:
+    def test_start_autosave(self, dialog) -> None:  # type: ignore[no-untyped-def]
+        dialog.start_autosave()
+        assert dialog.controller.is_autosaving is True
+
+    def test_stop_autosave(self, dialog) -> None:  # type: ignore[no-untyped-def]
+        dialog.start_autosave()
+        dialog.stop_autosave()
+        assert dialog.controller.is_autosaving is False
+
+    def test_close_saves_draft(self, dialog, drafts: MagicMock) -> None:  # type: ignore[no-untyped-def]
+        dialog.close()
+        drafts.save.assert_called_once()
