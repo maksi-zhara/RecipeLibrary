@@ -17,6 +17,7 @@ from recipelib.domain.scaling import scale_recipe
 from recipelib.domain.sorting import SortKey
 from recipelib.infrastructure.storage_monitor import should_warn
 from recipelib.ui.bootstrap import AppContext, build_context
+from recipelib.ui.main_window import MainWindow
 from recipelib.ui.paths import photos_directory
 from recipelib.ui.recipe_editor import RecipeEditorController
 from recipelib.ui.recipe_list_model import RecipeListModel, RecipeRole
@@ -178,6 +179,29 @@ class TestFR11:
         summary = context.transfers.import_text(export_json([make_recipe("Борщ")]))
         assert summary.added == 1
         assert set(titles(context.recipes.list_all())) == {"Борщ", "Борщ (копия)"}
+
+    def test_bad_version_is_reported_to_user(
+        self,
+        tmp_path: Path,
+        qtbot,
+        monkeypatch,  # type: ignore[no-untyped-def]
+    ) -> None:
+        context = build_context(tmp_path)
+        try:
+            window = MainWindow(context)
+            qtbot.addWidget(window)
+            shown: list[str] = []
+            monkeypatch.setattr(
+                "recipelib.ui.main_window.QMessageBox.critical",
+                lambda *args: shown.append(args[2]),
+            )
+            bad = tmp_path / "bad.json"
+            bad.write_text('{"schema_version": "2.0", "recipes": []}', encoding="utf-8")
+            assert window.import_from_file(bad) is None
+            assert shown
+            assert "2.0" in shown[0]
+        finally:
+            context.close()
 
 
 class TestFR12:

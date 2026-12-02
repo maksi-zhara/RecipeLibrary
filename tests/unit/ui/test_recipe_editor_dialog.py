@@ -251,6 +251,35 @@ class TestPhoto:
         photos.remove.assert_not_called()
 
 
+class TestCommitCoverage:
+    def test_commit_captures_steps(self, dialog) -> None:  # type: ignore[no-untyped-def]
+        dialog.steps_edit.setPlainText("Нарезать\nВарить\nПодать")
+        dialog.commit()
+        assert dialog.controller.recipe.steps == ["Нарезать", "Варить", "Подать"]
+
+    def test_undo_restores_steps(self, dialog) -> None:  # type: ignore[no-untyped-def]
+        dialog.steps_edit.setPlainText("Нарезать\nВарить\nПодать")
+        dialog.commit()
+        dialog.undo()
+        assert dialog.steps_edit.toPlainText() == "Нарезать\nВарить"
+
+    def test_commit_captures_note(self, dialog) -> None:  # type: ignore[no-untyped-def]
+        dialog.note_edit.setPlainText("новая заметка")
+        dialog.commit()
+        assert dialog.controller.recipe.note == "новая заметка"
+
+    def test_steps_change_schedules_commit(self, dialog) -> None:  # type: ignore[no-untyped-def]
+        dialog.steps_edit.setPlainText("другой шаг")
+        assert dialog.pending_commit is True
+
+    def test_note_change_schedules_commit(self, dialog) -> None:  # type: ignore[no-untyped-def]
+        dialog.note_edit.setPlainText("текст")
+        assert dialog.pending_commit is True
+
+    def test_loading_does_not_schedule_commit(self, dialog) -> None:  # type: ignore[no-untyped-def]
+        assert dialog.pending_commit is False
+
+
 class TestAutosave:
     def test_start_autosave(self, dialog) -> None:  # type: ignore[no-untyped-def]
         dialog.start_autosave()

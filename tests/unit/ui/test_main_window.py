@@ -1,5 +1,6 @@
 """Тесты действий главного окна."""
 
+import json
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -7,8 +8,9 @@ import pytest
 from PySide6.QtWidgets import QMessageBox
 
 from recipelib.application.transfer_service import ImportSummary
+from recipelib.domain.import_export import SchemaVersionError
 from recipelib.domain.recipe import Ingredient, Recipe
-from recipelib.ui.main_window import WINDOW_TITLE, MainWindow
+from recipelib.ui.main_window import VIEW_ALL, WINDOW_TITLE, MainWindow
 
 
 def make_recipe(title: str = "Борщ", **overrides: object) -> Recipe:
@@ -259,6 +261,62 @@ class TestViewMode:
     def test_default_refresh_uses_search(self, window, context: MagicMock) -> None:  # type: ignore[no-untyped-def]
         window.refresh_current_view()
         context.recipes.search.assert_called()
+
+
+class TestImportExportErrors:
+    def test_bad_version_reports_error(self, window, monkeypatch, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        monkeypatch.setattr("recipelib.ui.main_window.QMessageBox.critical", lambda *args: None)
+        window.context.transfers.import_text.side_effect = SchemaVersionError(
+            "Несовместимая версия"
+        )
+        source = tmp_path / "bad.json"
+        source.write_text('{"schema_version": "9.0", "recipes": []}', encoding="utf-8")
+        assert window.import_from_file(source) is None
+
+    def test_malformed_json_reports_error(self, window, monkeypatch, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        monkeypatch.setattr("recipelib.ui.main_window.QMessageBox.critical", lambda *args: None)
+        window.context.transfers.import_text.side_effect = json.JSONDecodeError("битый json", "", 0)
+        source = tmp_path / "bad.json"
+        source.write_text("не json", encoding="utf-8")
+        assert window.import_from_file(source) is None
+
+    def test_valid_import_returns_summary(self, window, context: MagicMock, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        context.transfers.import_text.return_value = ImportSummary(added=2)
+        source = tmp_path / "ok.json"
+        source.write_text('{"schema_version": "1.0", "recipes": []}', encoding="utf-8")
+        summary = window.import_from_file(source)
+        assert summary is not None
+        assert summary.added == 2
+
+    def test_export_failure_reports_error(self, window, monkeypatch, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        monkeypatch.setattr("recipelib.ui.main_window.QMessageBox.critical", lambda *args: None)
+
+        def boom(self, path) -> None:  # type: ignore[no-untyped-def]
+            raise OSError("нет места")
+
+        monkeypatch.setattr(MainWindow, "export_recipes", boom)
+        assert window.export_to_file(tmp_path / "out.json") is False
+
+    def test_export_success(self, window, context: MagicMock, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        context.transfers.export_all.return_value = "{}"
+        assert window.export_to_file(tmp_path / "out.json") is True
+
+
+class TestEditorLifecycle:
+    def test_closing_window_saves_draft(self, window, context: MagicMock) -> None:  # type: ignore[no-untyped-def]
+        window.new_recipe()
+        window.close()
+        context.drafts.save.assert_called()
+
+    def test_new_recipe_switches_to_all_view(self, window, context: MagicMock) -> None:  # type: ignore[no-untyped-def]
+        window.show_favorites()
+        dialog = window.new_recipe()
+        dialog.accept()
+        assert window.view_mode == VIEW_ALL
+
+    def test_zoom_reports_status(self, window) -> None:  # type: ignore[no-untyped-def]
+        window.zoom_in()
+        assert "110" in window.statusBar().currentMessage()
 
 
 class TestTransfer:

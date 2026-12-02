@@ -8,7 +8,7 @@
 
 from pathlib import Path
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QCloseEvent, QKeySequence, QPixmap, QShortcut, QShowEvent
 from PySide6.QtWidgets import (
     QComboBox,
@@ -45,6 +45,7 @@ from recipelib.ui.thumbnails import THUMBNAIL_SIZE, load_thumbnail, placeholder_
 
 INGREDIENT_HEADERS = ("Название", "Количество", "Единица")
 DEFAULT_UNIT = "г"
+COMMIT_DELAY_MS = 500
 
 
 class RecipeEditorDialog(QDialog):
@@ -59,6 +60,10 @@ class RecipeEditorDialog(QDialog):
         self._photo_removed = False
         self._build_widgets()
         self._build_layout()
+        self._commit_timer = QTimer(self)
+        self._commit_timer.setSingleShot(True)
+        self._commit_timer.setInterval(COMMIT_DELAY_MS)
+        self._commit_timer.timeout.connect(self.commit)
         self._connect_signals()
         self.load_recipe(controller.recipe)
 
@@ -133,6 +138,8 @@ class RecipeEditorDialog(QDialog):
         self.time_edit.editingFinished.connect(self.commit)
         self.tags_edit.editingFinished.connect(self.commit)
         self.ingredients_table.itemChanged.connect(self._on_item_changed)
+        self.steps_edit.textChanged.connect(self._schedule_commit)
+        self.note_edit.textChanged.connect(self._schedule_commit)
         self.add_ingredient_button.clicked.connect(self.add_ingredient)
         self.remove_ingredient_button.clicked.connect(self.remove_ingredient)
         self.choose_photo_button.clicked.connect(self.choose_photo_via_dialog)
@@ -248,6 +255,17 @@ class RecipeEditorDialog(QDialog):
 
     def _on_item_changed(self, _item: QTableWidgetItem) -> None:
         self.commit()
+
+    def _schedule_commit(self) -> None:
+        """Отложить фиксацию изменений (шаги и заметка) в истории (FR-07)."""
+        if self._loading:
+            return
+        self._commit_timer.start()
+
+    @property
+    def pending_commit(self) -> bool:
+        """Есть ли отложенная фиксация изменений."""
+        return self._commit_timer.isActive()
 
     def undo(self) -> None:
         """Отменить последнее действие (FR-07)."""

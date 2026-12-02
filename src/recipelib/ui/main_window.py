@@ -1,9 +1,10 @@
 """Главное окно приложения."""
 
+import json
 from pathlib import Path
 
 from PySide6.QtCore import QModelIndex, QPoint, Qt
-from PySide6.QtGui import QKeySequence
+from PySide6.QtGui import QCloseEvent, QKeySequence
 from PySide6.QtWidgets import (
     QApplication,
     QDialog,
@@ -15,7 +16,7 @@ from PySide6.QtWidgets import (
 )
 
 from recipelib.application.transfer_service import ImportSummary
-from recipelib.domain.import_export import DuplicateStrategy
+from recipelib.domain.import_export import DuplicateStrategy, SchemaVersionError
 from recipelib.domain.recipe import Recipe
 from recipelib.infrastructure.storage_monitor import should_warn
 from recipelib.ui.appearance import (
@@ -54,6 +55,7 @@ class MainWindow(QMainWindow):
         self.setWindowTitle(WINDOW_TITLE)
         self._scale = MIN_SCALE_PERCENT
         self._view_mode = VIEW_ALL
+        self._editor: RecipeEditorDialog | None = None
         self.model = RecipeListModel()
         self.controller = RecipeListController(context.recipes, self.model)
         self.view = RecipeListView(self.controller, self.model)
@@ -123,12 +125,18 @@ class MainWindow(QMainWindow):
         """Текущий масштаб шрифта в процентах."""
         return self._scale
 
+    @property
+    def view_mode(self) -> str:
+        """Текущий режим просмотра: все / избранное / корзина."""
+        return self._view_mode
+
     def set_scale(self, percent: int) -> None:
         """Задать масштаб шрифта (100–200 %)."""
         self._scale = clamp_scale(percent)
         application = QApplication.instance()
         if isinstance(application, QApplication):
             apply_font_scale(application, self._scale)
+        self.statusBar().showMessage(f"Масштаб шрифта: {self._scale} %")
 
     def zoom_in(self) -> None:
         """Увеличить масштаб шрифта."""
@@ -153,9 +161,25 @@ class MainWindow(QMainWindow):
             self.context.recipes, self.context.drafts, recipe, photos=self.context.photos
         )
         dialog = RecipeEditorDialog(controller, self)
-        dialog.accepted.connect(self.refresh_current_view)
+        self._editor = dialog
+        if recipe.id is None:
+            dialog.accepted.connect(self.show_all)
+        else:
+            dialog.accepted.connect(self.refresh_current_view)
+        dialog.finished.connect(self._clear_editor)
         dialog.open()
         return dialog
+
+    def _clear_editor(self, _result: int = 0) -> None:
+        if self._editor is not None:
+            self._editor.stop_autosave()
+        self._editor = None
+
+    def closeEvent(self, event: QCloseEvent) -> None:
+        """Сохранить черновик открытого редактора при выходе (FR-07)."""
+        if self._editor is not None:
+            self._editor.controller.save_draft()
+        super().closeEvent(event)
 
     def new_recipe(self) -> RecipeEditorDialog:
         """Открыть редактор для нового рецепта (FR-01)."""
@@ -325,6 +349,29 @@ class MainWindow(QMainWindow):
         """Экспортировать рецепты в файл (FR-12)."""
         Path(path).write_text(self.context.transfers.export_all(), encoding="utf-8")
 
+    def show_error(self, title: str, message: str) -> None:
+        """Показать сообщение об ошибке."""
+        QMessageBox.critical(self, title, message)
+
+    def import_from_file(
+        self, path: str | Path, strategy: DuplicateStrategy = DuplicateStrategy.COPY
+    ) -> ImportSummary | None:
+        """Импортировать, показав сообщение при ошибке (FR-11)."""
+        try:
+            return self.import_recipes(path, strategy)
+        except (SchemaVersionError, json.JSONDecodeError, OSError, KeyError) as error:
+            self.show_error("Ошибка импорта", f"Импорт отклонён: {error}")
+            return None
+
+    def export_to_file(self, path: str | Path) -> bool:
+        """Экспортировать, показав сообщение при ошибке (FR-12)."""
+        try:
+            self.export_recipes(path)
+        except OSError as error:
+            self.show_error("Ошибка экспорта", str(error))
+            return False
+        return True
+
     def import_via_dialog(self) -> None:
         """Выбрать файл и импортировать (FR-11)."""
         path, _ = QFileDialog.getOpenFileName(self, "Импорт рецептов", "", "JSON (*.json)")
@@ -333,10 +380,17 @@ class MainWindow(QMainWindow):
         dialog = ImportStrategyDialog(self)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
-        self.import_recipes(path, dialog.strategy())
+        summary = self.import_from_file(path, dialog.strategy())
+        if summary is not None:
+            QMessageBox.information(
+                self,
+                "Импорт завершён",
+                f"Добавлено: {summary.added}, обновлено: {summary.updated}, "
+                f"пропущено: {summary.skipped}.",
+            )
 
     def export_via_dialog(self) -> None:
         """Выбрать файл и экспортировать (FR-12)."""
         path, _ = QFileDialog.getSaveFileName(self, "Экспорт рецептов", "", "JSON (*.json)")
         if path:
-            self.export_recipes(path)
+            self.export_to_file(path)
