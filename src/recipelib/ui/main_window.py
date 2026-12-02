@@ -2,11 +2,26 @@
 
 from pathlib import Path
 
-from PySide6.QtWidgets import QDialog, QFileDialog, QMainWindow, QMessageBox, QWidget
+from PySide6.QtGui import QKeySequence, QShortcut
+from PySide6.QtWidgets import (
+    QApplication,
+    QDialog,
+    QFileDialog,
+    QMainWindow,
+    QMessageBox,
+    QWidget,
+)
 
 from recipelib.application.transfer_service import ImportSummary
 from recipelib.domain.import_export import DuplicateStrategy
 from recipelib.domain.recipe import Recipe
+from recipelib.infrastructure.storage_monitor import should_warn
+from recipelib.ui.appearance import (
+    MIN_SCALE_PERCENT,
+    SCALE_STEP_PERCENT,
+    apply_font_scale,
+    clamp_scale,
+)
 from recipelib.ui.bootstrap import AppContext
 from recipelib.ui.import_dialog import ImportStrategyDialog
 from recipelib.ui.recipe_editor import RecipeEditorController
@@ -36,18 +51,61 @@ class MainWindow(QMainWindow):
         self.view = RecipeListView(self.controller, self.model)
         self.view.list.setItemDelegate(ThumbnailDelegate(context.photos.storage))
         self.setCentralWidget(self.view)
+        self._scale = MIN_SCALE_PERCENT
         self._build_menu()
+        self._build_shortcuts()
         self.show_all()
 
     def _build_menu(self) -> None:
         file_menu = self.menuBar().addMenu("Файл")
-        file_menu.addAction("Новый рецепт…", self.new_recipe)
-        file_menu.addAction("Импорт…", self.import_via_dialog)
-        file_menu.addAction("Экспорт…", self.export_via_dialog)
+        self.new_action = file_menu.addAction("Новый рецепт…", self.new_recipe)
+        self.new_action.setShortcut(QKeySequence.StandardKey.New)
+        self.import_action = file_menu.addAction("Импорт…", self.import_via_dialog)
+        self.import_action.setShortcut(QKeySequence.StandardKey.Open)
+        self.export_action = file_menu.addAction("Экспорт…", self.export_via_dialog)
+        self.export_action.setShortcut(QKeySequence.StandardKey.Save)
+
         view_menu = self.menuBar().addMenu("Вид")
         view_menu.addAction("Все рецепты", self.show_all)
-        view_menu.addAction("Избранное", self.show_favorites)
-        view_menu.addAction("Корзина", self.show_trash)
+        self.favorites_action = view_menu.addAction("Избранное", self.show_favorites)
+        self.favorites_action.setShortcut("Ctrl+I")
+        self.trash_action = view_menu.addAction("Корзина", self.show_trash)
+        self.trash_action.setShortcut("Ctrl+T")
+        self.zoom_in_action = view_menu.addAction("Увеличить шрифт", self.zoom_in)
+        self.zoom_in_action.setShortcut(QKeySequence.StandardKey.ZoomIn)
+        self.zoom_out_action = view_menu.addAction("Уменьшить шрифт", self.zoom_out)
+        self.zoom_out_action.setShortcut(QKeySequence.StandardKey.ZoomOut)
+
+    def _build_shortcuts(self) -> None:
+        self.delete_shortcut = QShortcut(QKeySequence.StandardKey.Delete, self)
+        self.delete_shortcut.activated.connect(self.delete_selected)
+
+    @property
+    def scale(self) -> int:
+        """Текущий масштаб шрифта в процентах."""
+        return self._scale
+
+    def set_scale(self, percent: int) -> None:
+        """Задать масштаб шрифта (100–200 %)."""
+        self._scale = clamp_scale(percent)
+        application = QApplication.instance()
+        if isinstance(application, QApplication):
+            apply_font_scale(application, self._scale)
+
+    def zoom_in(self) -> None:
+        """Увеличить масштаб шрифта."""
+        self.set_scale(self._scale + SCALE_STEP_PERCENT)
+
+    def zoom_out(self) -> None:
+        """Уменьшить масштаб шрифта."""
+        self.set_scale(self._scale - SCALE_STEP_PERCENT)
+
+    def check_storage(self, data_directory: str | Path) -> bool:
+        """Предупредить о заполнении хранилища (NFR-03)."""
+        if should_warn(data_directory):
+            QMessageBox.warning(self, "Мало места", "Хранилище заполнено более чем на 90 %.")
+            return True
+        return False
 
     def open_editor(self, recipe: Recipe) -> RecipeEditorDialog:
         """Открыть диалог редактора; после сохранения обновить список."""
@@ -64,6 +122,20 @@ class MainWindow(QMainWindow):
     def edit_recipe(self, recipe: Recipe) -> RecipeEditorDialog:
         """Открыть редактор существующего рецепта (FR-07)."""
         return self.open_editor(recipe)
+
+    def selected_recipe(self) -> Recipe | None:
+        """Рецепт, выбранный в списке."""
+        index = self.view.list.currentIndex()
+        if not index.isValid():
+            return None
+        return self.model.recipe_at(index.row())
+
+    def delete_selected(self) -> bool:
+        """Удалить выбранный рецепт в корзину (FR-08)."""
+        recipe = self.selected_recipe()
+        if recipe is None:
+            return False
+        return self.confirm_delete(recipe)
 
     def maybe_restore_draft(self) -> RecipeEditorDialog | None:
         """Предложить восстановить черновик при запуске (FR-07)."""

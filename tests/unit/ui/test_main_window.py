@@ -151,6 +151,50 @@ class TestDeleteConfirm:
         context.recipes.purge.assert_called_once_with(5)
 
 
+class TestScale:
+    def test_default_scale(self, window) -> None:  # type: ignore[no-untyped-def]
+        assert window.scale == 100
+
+    def test_zoom_in(self, window) -> None:  # type: ignore[no-untyped-def]
+        window.zoom_in()
+        assert window.scale == 110
+
+    def test_zoom_out_is_clamped(self, window) -> None:  # type: ignore[no-untyped-def]
+        window.zoom_out()
+        assert window.scale == 100
+
+    def test_set_scale_is_clamped(self, window) -> None:  # type: ignore[no-untyped-def]
+        window.set_scale(500)
+        assert window.scale == 200
+
+
+class TestShortcuts:
+    def test_new_action_has_shortcut(self, window) -> None:  # type: ignore[no-untyped-def]
+        assert not window.new_action.shortcut().isEmpty()
+
+    def test_favorites_action_shortcut(self, window) -> None:  # type: ignore[no-untyped-def]
+        assert window.favorites_action.shortcut().toString() == "Ctrl+I"
+
+
+class TestStorageWarning:
+    def test_warns_when_full(self, window, monkeypatch, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        monkeypatch.setattr("recipelib.ui.main_window.should_warn", lambda _directory: True)
+        monkeypatch.setattr(
+            "recipelib.ui.main_window.QMessageBox.warning", lambda *args, **kwargs: None
+        )
+        assert window.check_storage(tmp_path) is True
+
+    def test_silent_when_space_left(self, window, monkeypatch, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        monkeypatch.setattr("recipelib.ui.main_window.should_warn", lambda _directory: False)
+        assert window.check_storage(tmp_path) is False
+
+
+class TestDeleteSelected:
+    def test_no_selection_does_nothing(self, window, context: MagicMock) -> None:  # type: ignore[no-untyped-def]
+        assert window.delete_selected() is False
+        context.recipes.move_to_trash.assert_not_called()
+
+
 class TestTransfer:
     def test_export_writes_file(self, window, context: MagicMock, tmp_path: Path) -> None:
         context.transfers.export_all.return_value = "{}"
