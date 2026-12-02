@@ -22,6 +22,11 @@ class PhotoService:
         self._repository = repository
         self._storage = storage
 
+    @property
+    def storage(self) -> PhotoStorage:
+        """Файловое хранилище фотографий."""
+        return self._storage
+
     def attach(self, recipe_id: int, source: str | Path) -> str:
         """Проверить, сохранить фотографию и записать её имя в рецепт."""
         recipe = self._require(recipe_id)

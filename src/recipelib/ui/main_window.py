@@ -13,6 +13,7 @@ from recipelib.ui.recipe_editor_dialog import RecipeEditorDialog
 from recipelib.ui.recipe_list_controller import RecipeListController
 from recipelib.ui.recipe_list_model import RecipeListModel
 from recipelib.ui.recipe_list_view import RecipeListView
+from recipelib.ui.thumbnails import ThumbnailDelegate
 
 WINDOW_TITLE = "Библиотека рецептов"
 
@@ -32,6 +33,7 @@ class MainWindow(QMainWindow):
         self.model = RecipeListModel()
         self.controller = RecipeListController(context.recipes, self.model)
         self.view = RecipeListView(self.controller, self.model)
+        self.view.list.setItemDelegate(ThumbnailDelegate(context.photos.storage))
         self.setCentralWidget(self.view)
         self._build_menu()
         self.show_all()
