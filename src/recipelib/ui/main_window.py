@@ -98,6 +98,33 @@ class MainWindow(QMainWindow):
         self.context.recipes.move_to_trash(recipe.id)
         self.controller.refresh()
 
+    def confirm_delete(self, recipe: Recipe) -> bool:
+        """Спросить подтверждение и переместить рецепт в корзину (FR-08)."""
+        answer = QMessageBox.question(
+            self, "Удаление рецепта", f"Переместить «{recipe.title}» в корзину?"
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return False
+        self.move_to_trash(recipe)
+        return True
+
+    def purge(self, recipe: Recipe) -> None:
+        """Окончательно удалить рецепт из корзины (FR-08)."""
+        if recipe.id is None:
+            raise ValueError("У рецепта отсутствует идентификатор")
+        self.context.recipes.purge(recipe.id)
+        self.show_trash()
+
+    def confirm_purge(self, recipe: Recipe) -> bool:
+        """Спросить подтверждение и удалить рецепт безвозвратно (FR-08)."""
+        answer = QMessageBox.question(
+            self, "Удаление навсегда", f"Удалить «{recipe.title}» безвозвратно?"
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return False
+        self.purge(recipe)
+        return True
+
     def restore(self, recipe: Recipe) -> None:
         """Восстановить рецепт из корзины (FR-08)."""
         if recipe.id is None:

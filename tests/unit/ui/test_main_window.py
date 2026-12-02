@@ -125,6 +125,32 @@ class TestDraftRestore:
         context.drafts.clear.assert_called_once()
 
 
+class TestDeleteConfirm:
+    def test_delete_confirmed_moves_to_trash(self, window, context: MagicMock, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+        monkeypatch.setattr(
+            "recipelib.ui.main_window.QMessageBox.question",
+            lambda *args, **kwargs: QMessageBox.StandardButton.Yes,
+        )
+        assert window.confirm_delete(make_recipe(id=5)) is True
+        context.recipes.move_to_trash.assert_called_once_with(5)
+
+    def test_delete_declined_does_nothing(self, window, context: MagicMock, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+        monkeypatch.setattr(
+            "recipelib.ui.main_window.QMessageBox.question",
+            lambda *args, **kwargs: QMessageBox.StandardButton.No,
+        )
+        assert window.confirm_delete(make_recipe(id=5)) is False
+        context.recipes.move_to_trash.assert_not_called()
+
+    def test_purge_confirmed(self, window, context: MagicMock, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+        monkeypatch.setattr(
+            "recipelib.ui.main_window.QMessageBox.question",
+            lambda *args, **kwargs: QMessageBox.StandardButton.Yes,
+        )
+        assert window.confirm_purge(make_recipe(id=5)) is True
+        context.recipes.purge.assert_called_once_with(5)
+
+
 class TestTransfer:
     def test_export_writes_file(self, window, context: MagicMock, tmp_path: Path) -> None:
         context.transfers.export_all.return_value = "{}"
