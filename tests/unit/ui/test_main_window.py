@@ -27,6 +27,11 @@ def context() -> MagicMock:
     return MagicMock()
 
 
+def select_first(window, *recipes) -> None:  # type: ignore[no-untyped-def]
+    window.model.set_recipes(list(recipes))
+    window.view.list.setCurrentIndex(window.model.index(0, 0))
+
+
 @pytest.fixture
 def window(context: MagicMock, qtbot):  # type: ignore[no-untyped-def]
     widget = MainWindow(context)
@@ -173,7 +178,10 @@ class TestShortcuts:
         assert not window.new_action.shortcut().isEmpty()
 
     def test_favorites_action_shortcut(self, window) -> None:  # type: ignore[no-untyped-def]
-        assert window.favorites_action.shortcut().toString() == "Ctrl+I"
+        assert window.favorites_view_action.shortcut().toString() == "Ctrl+I"
+
+    def test_favorite_action_shortcut(self, window) -> None:  # type: ignore[no-untyped-def]
+        assert window.favorite_action.shortcut().toString() == "Ctrl+D"
 
 
 class TestStorageWarning:
@@ -193,6 +201,64 @@ class TestDeleteSelected:
     def test_no_selection_does_nothing(self, window, context: MagicMock) -> None:  # type: ignore[no-untyped-def]
         assert window.delete_selected() is False
         context.recipes.move_to_trash.assert_not_called()
+
+
+class TestSelectedActions:
+    def test_toggle_favorite_selected(self, window, context: MagicMock) -> None:  # type: ignore[no-untyped-def]
+        select_first(window, make_recipe(id=5, is_favorite=False))
+        assert window.toggle_favorite_selected() is True
+        context.recipes.set_favorite.assert_called_once_with(5, True)
+
+    def test_toggle_favorite_without_selection(self, window) -> None:  # type: ignore[no-untyped-def]
+        assert window.toggle_favorite_selected() is False
+
+    def test_restore_selected(self, window, context: MagicMock) -> None:  # type: ignore[no-untyped-def]
+        select_first(window, make_recipe(id=5, is_deleted=True))
+        assert window.restore_selected() is True
+        context.recipes.restore.assert_called_once_with(5)
+
+    def test_purge_selected_confirmed(self, window, context: MagicMock, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+        monkeypatch.setattr(
+            "recipelib.ui.main_window.QMessageBox.question",
+            lambda *args, **kwargs: QMessageBox.StandardButton.Yes,
+        )
+        select_first(window, make_recipe(id=5, is_deleted=True))
+        assert window.purge_selected() is True
+        context.recipes.purge.assert_called_once_with(5)
+
+    def test_edit_selected_opens_editor(self, window) -> None:  # type: ignore[no-untyped-def]
+        select_first(window, make_recipe(id=5))
+        assert window.edit_selected() is not None
+
+    def test_edit_selected_without_selection(self, window) -> None:  # type: ignore[no-untyped-def]
+        assert window.edit_selected() is None
+
+    def test_delete_selected_moves_to_trash(self, window, context: MagicMock, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+        monkeypatch.setattr(
+            "recipelib.ui.main_window.QMessageBox.question",
+            lambda *args, **kwargs: QMessageBox.StandardButton.Yes,
+        )
+        select_first(window, make_recipe(id=5))
+        assert window.delete_selected() is True
+        context.recipes.move_to_trash.assert_called_once_with(5)
+
+
+class TestViewMode:
+    def test_favorite_refresh_stays_in_favorites(self, window, context: MagicMock) -> None:  # type: ignore[no-untyped-def]
+        context.recipes.favorites.return_value = [make_recipe(id=5)]
+        window.show_favorites()
+        window.refresh_current_view()
+        assert context.recipes.favorites.call_count == 2
+
+    def test_trash_refresh_stays_in_trash(self, window, context: MagicMock) -> None:  # type: ignore[no-untyped-def]
+        context.recipes.trash.return_value = []
+        window.show_trash()
+        window.refresh_current_view()
+        assert context.recipes.trash.call_count == 2
+
+    def test_default_refresh_uses_search(self, window, context: MagicMock) -> None:  # type: ignore[no-untyped-def]
+        window.refresh_current_view()
+        context.recipes.search.assert_called()
 
 
 class TestTransfer:
