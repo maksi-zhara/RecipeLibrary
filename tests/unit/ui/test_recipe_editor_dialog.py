@@ -3,7 +3,7 @@
 from unittest.mock import MagicMock
 
 import pytest
-from PySide6.QtWidgets import QDialog
+from PySide6.QtWidgets import QComboBox, QDialog
 
 from recipelib.domain.recipe import Ingredient, Recipe
 from recipelib.ui.recipe_editor import RecipeEditorController
@@ -66,7 +66,7 @@ class TestLoad:
         assert dialog.ingredients_table.rowCount() == 1
         assert dialog.ingredients_table.item(0, 0).text() == "Свёкла"
         assert dialog.ingredients_table.item(0, 1).text() == "200"
-        assert dialog.ingredients_table.item(0, 2).text() == "г"
+        assert dialog.ingredients_table.cellWidget(0, 2).currentText() == "г"
 
     def test_missing_time_is_empty(self, controller, qtbot) -> None:  # type: ignore[no-untyped-def]
         controller.edit(make_recipe(cooking_time=None))
@@ -156,6 +156,49 @@ class TestServings:
         qtbot.addWidget(dialog)
         dialog.apply_servings(1)
         assert dialog.ingredients_table.item(0, 1).text() == "1"
+
+
+class TestIngredients:
+    def test_add_ingredient_adds_row(self, dialog) -> None:  # type: ignore[no-untyped-def]
+        before = dialog.ingredients_table.rowCount()
+        dialog.add_ingredient()
+        assert dialog.ingredients_table.rowCount() == before + 1
+
+    def test_added_row_has_unit_combo(self, dialog) -> None:  # type: ignore[no-untyped-def]
+        dialog.add_ingredient()
+        row = dialog.ingredients_table.rowCount() - 1
+        combo = dialog.ingredients_table.cellWidget(row, 2)
+        assert isinstance(combo, QComboBox)
+        assert combo.currentText() == "г"
+
+    def test_remove_ingredient_removes_row(self, dialog) -> None:  # type: ignore[no-untyped-def]
+        dialog.add_ingredient()
+        dialog.ingredients_table.setCurrentCell(0, 0)
+        dialog.remove_ingredient()
+        assert dialog.ingredients_table.rowCount() == 1
+
+    def test_unit_is_read_from_combo(self, dialog) -> None:  # type: ignore[no-untyped-def]
+        combo = dialog.ingredients_table.cellWidget(0, 2)
+        combo.setCurrentText("кг")
+        assert dialog.to_recipe().ingredients[0].unit == "кг"
+
+    def test_new_recipe_can_be_completed(
+        self, service: MagicMock, drafts: MagicMock, qtbot
+    ) -> None:  # type: ignore[no-untyped-def]
+        controller = RecipeEditorController(
+            service, drafts, Recipe(title="", ingredients=[], steps=[])
+        )
+        dialog = RecipeEditorDialog(controller)
+        qtbot.addWidget(dialog)
+        dialog.title_edit.setText("Борщ")
+        dialog.add_ingredient()
+        dialog.ingredients_table.item(0, 0).setText("Свёкла")
+        dialog.ingredients_table.item(0, 1).setText("200")
+        dialog.steps_edit.setPlainText("Нарезать")
+        dialog.save()
+        service.create.assert_called_once()
+        saved = service.create.call_args.args[0]
+        assert saved.ingredients[0].name == "Свёкла"
 
 
 class TestAutosave:

@@ -12,9 +12,11 @@ from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
     QFormLayout,
+    QHBoxLayout,
     QLabel,
     QLineEdit,
     QPlainTextEdit,
+    QPushButton,
     QSpinBox,
     QTableWidget,
     QTableWidgetItem,
@@ -22,7 +24,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from recipelib.domain.recipe import CATEGORIES, Ingredient, Recipe
+from recipelib.domain.recipe import CATEGORIES, UNITS, Ingredient, Recipe
 from recipelib.domain.scaling import scale_recipe
 from recipelib.ui.editor_fields import (
     format_amount,
@@ -36,6 +38,7 @@ from recipelib.ui.editor_fields import (
 from recipelib.ui.recipe_editor import RecipeEditorController
 
 INGREDIENT_HEADERS = ("Название", "Количество", "Единица")
+DEFAULT_UNIT = "г"
 
 
 class RecipeEditorDialog(QDialog):
@@ -63,7 +66,10 @@ class RecipeEditorDialog(QDialog):
         self.tags_edit.setPlaceholderText("через запятую")
         self.ingredients_table = QTableWidget(0, len(INGREDIENT_HEADERS))
         self.ingredients_table.setHorizontalHeaderLabels(INGREDIENT_HEADERS)
+        self.add_ingredient_button = QPushButton("Добавить ингредиент")
+        self.remove_ingredient_button = QPushButton("Удалить ингредиент")
         self.steps_edit = QPlainTextEdit()
+        self.steps_edit.setPlaceholderText("по одному шагу на строку")
         self.note_edit = QPlainTextEdit()
         self.errors_label = QLabel()
         self.errors_label.setVisible(False)
@@ -73,15 +79,25 @@ class RecipeEditorDialog(QDialog):
         )
 
     def _build_layout(self) -> None:
+        ingredients_box = QWidget()
+        ingredients_layout = QVBoxLayout(ingredients_box)
+        ingredients_layout.setContentsMargins(0, 0, 0, 0)
+        ingredients_layout.addWidget(self.ingredients_table)
+        ingredient_buttons = QHBoxLayout()
+        ingredient_buttons.addWidget(self.add_ingredient_button)
+        ingredient_buttons.addWidget(self.remove_ingredient_button)
+        ingredients_layout.addLayout(ingredient_buttons)
+
         form = QFormLayout()
         form.addRow("Название", self.title_edit)
         form.addRow("Категория", self.category_box)
         form.addRow("Время, мин", self.time_edit)
         form.addRow("Порций", self.servings_spin)
         form.addRow("Теги", self.tags_edit)
-        form.addRow("Ингредиенты", self.ingredients_table)
+        form.addRow("Ингредиенты", ingredients_box)
         form.addRow("Шаги", self.steps_edit)
         form.addRow("Заметка", self.note_edit)
+
         layout = QVBoxLayout(self)
         layout.addLayout(form)
         layout.addWidget(self.errors_label)
@@ -95,6 +111,8 @@ class RecipeEditorDialog(QDialog):
         self.time_edit.editingFinished.connect(self.commit)
         self.tags_edit.editingFinished.connect(self.commit)
         self.ingredients_table.itemChanged.connect(self._on_item_changed)
+        self.add_ingredient_button.clicked.connect(self.add_ingredient)
+        self.remove_ingredient_button.clicked.connect(self.remove_ingredient)
         self.undo_shortcut = QShortcut(QKeySequence.StandardKey.Undo, self)
         self.undo_shortcut.activated.connect(self.undo)
         self.redo_shortcut = QShortcut(QKeySequence.StandardKey.Redo, self)
@@ -119,13 +137,42 @@ class RecipeEditorDialog(QDialog):
     def _fill_ingredients(self, ingredients: list[Ingredient]) -> None:
         self.ingredients_table.setRowCount(0)
         for ingredient in ingredients:
-            row = self.ingredients_table.rowCount()
-            self.ingredients_table.insertRow(row)
-            self.ingredients_table.setItem(row, 0, QTableWidgetItem(ingredient.name))
-            self.ingredients_table.setItem(
-                row, 1, QTableWidgetItem(format_amount(ingredient.amount))
+            self._append_ingredient_row(
+                ingredient.name, format_amount(ingredient.amount), ingredient.unit
             )
-            self.ingredients_table.setItem(row, 2, QTableWidgetItem(ingredient.unit))
+
+    def _append_ingredient_row(self, name: str, amount: str, unit: str) -> None:
+        row = self.ingredients_table.rowCount()
+        self.ingredients_table.insertRow(row)
+        self.ingredients_table.setItem(row, 0, QTableWidgetItem(name))
+        self.ingredients_table.setItem(row, 1, QTableWidgetItem(amount))
+        combo = QComboBox()
+        combo.addItems(UNITS)
+        combo.setCurrentText(unit if unit in UNITS else DEFAULT_UNIT)
+        combo.currentTextChanged.connect(lambda _text: self.commit())
+        self.ingredients_table.setCellWidget(row, 2, combo)
+
+    def add_ingredient(self) -> None:
+        """Добавить пустую строку ингредиента."""
+        self._loading = True
+        try:
+            self._append_ingredient_row("", "по вкусу", DEFAULT_UNIT)
+        finally:
+            self._loading = False
+
+    def remove_ingredient(self) -> None:
+        """Удалить выбранную строку ингредиента."""
+        row = self.ingredients_table.currentRow()
+        if row < 0:
+            row = self.ingredients_table.rowCount() - 1
+        if row < 0:
+            return
+        self._loading = True
+        try:
+            self.ingredients_table.removeRow(row)
+        finally:
+            self._loading = False
+        self.commit()
 
     def to_recipe(self) -> Recipe:
         """Собрать рецепт из значений формы."""
@@ -133,7 +180,7 @@ class RecipeEditorDialog(QDialog):
             Ingredient(
                 name=self._cell(row, 0),
                 amount=parse_amount(self._cell(row, 1)),
-                unit=self._cell(row, 2) or "г",
+                unit=self._unit(row),
             )
             for row in range(self.ingredients_table.rowCount())
         ]
@@ -154,6 +201,12 @@ class RecipeEditorDialog(QDialog):
     def _cell(self, row: int, column: int) -> str:
         item = self.ingredients_table.item(row, column)
         return item.text().strip() if item is not None else ""
+
+    def _unit(self, row: int) -> str:
+        combo = self.ingredients_table.cellWidget(row, 2)
+        if isinstance(combo, QComboBox):
+            return combo.currentText()
+        return self._cell(row, 2) or DEFAULT_UNIT
 
     def commit(self) -> None:
         """Зафиксировать текущее состояние формы в истории (FR-07)."""
