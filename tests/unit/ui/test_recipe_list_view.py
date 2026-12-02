@@ -50,6 +50,11 @@ def test_category_toggle_triggers_filter(view, controller) -> None:  # type: ign
     controller.set_categories.assert_called_with(["Супы"])
 
 
+def test_tags_filter_triggers(view, controller) -> None:  # type: ignore[no-untyped-def]
+    view.tags_edit.setText("суп, свёкла")
+    controller.set_tags.assert_called_with(["суп", "свёкла"])
+
+
 def test_empty_state_message_shown_when_no_results(view, model) -> None:  # type: ignore[no-untyped-def]
     assert view.empty_label.text() == "Ничего не найдено"
     assert view.empty_label.isHidden() is False

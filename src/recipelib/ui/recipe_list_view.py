@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
 )
 
 from recipelib.domain.sorting import SortKey
+from recipelib.ui.editor_fields import parse_tags
 from recipelib.ui.filters import CategoryFilter
 from recipelib.ui.recipe_list_controller import RecipeListController
 from recipelib.ui.recipe_list_model import RecipeListModel
@@ -41,6 +42,8 @@ class RecipeListView(QWidget):
         self.search = QLineEdit()
         self.search.setPlaceholderText("Поиск по названию, ингредиентам и тегам")
         self.categories = CategoryFilter()
+        self.tags_edit = QLineEdit()
+        self.tags_edit.setPlaceholderText("Теги (через запятую)")
         self.sort = QComboBox()
         for label, _key, _descending in SORT_OPTIONS:
             self.sort.addItem(label)
@@ -50,6 +53,7 @@ class RecipeListView(QWidget):
 
         controls = QHBoxLayout()
         controls.addWidget(self.search)
+        controls.addWidget(self.tags_edit)
         controls.addWidget(self.sort)
 
         layout = QVBoxLayout(self)
@@ -59,6 +63,7 @@ class RecipeListView(QWidget):
         layout.addWidget(self.list)
 
         self.search.textChanged.connect(controller.set_query)
+        self.tags_edit.textChanged.connect(self._apply_tags)
         self.categories.selection_changed.connect(controller.set_categories)
         self.sort.currentIndexChanged.connect(self._apply_sort)
         model.modelReset.connect(self._update_empty_state)
@@ -66,6 +71,9 @@ class RecipeListView(QWidget):
 
     def _update_empty_state(self) -> None:
         self.empty_label.setVisible(self.list.model().rowCount() == 0)
+
+    def _apply_tags(self, text: str) -> None:
+        self.controller.set_tags(parse_tags(text))
 
     def _apply_sort(self, index: int) -> None:
         _label, key, descending = SORT_OPTIONS[index]

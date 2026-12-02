@@ -2,12 +2,13 @@
 
 from pathlib import Path
 
-from PySide6.QtWidgets import QFileDialog, QMainWindow, QMessageBox, QWidget
+from PySide6.QtWidgets import QDialog, QFileDialog, QMainWindow, QMessageBox, QWidget
 
 from recipelib.application.transfer_service import ImportSummary
 from recipelib.domain.import_export import DuplicateStrategy
 from recipelib.domain.recipe import Recipe
 from recipelib.ui.bootstrap import AppContext
+from recipelib.ui.import_dialog import ImportStrategyDialog
 from recipelib.ui.recipe_editor import RecipeEditorController
 from recipelib.ui.recipe_editor_dialog import RecipeEditorDialog
 from recipelib.ui.recipe_list_controller import RecipeListController
@@ -163,8 +164,12 @@ class MainWindow(QMainWindow):
     def import_via_dialog(self) -> None:
         """Выбрать файл и импортировать (FR-11)."""
         path, _ = QFileDialog.getOpenFileName(self, "Импорт рецептов", "", "JSON (*.json)")
-        if path:
-            self.import_recipes(path)
+        if not path:
+            return
+        dialog = ImportStrategyDialog(self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self.import_recipes(path, dialog.strategy())
 
     def export_via_dialog(self) -> None:
         """Выбрать файл и экспортировать (FR-12)."""
