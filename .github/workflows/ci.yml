@@ -12,15 +12,28 @@ jobs:
       QT_QPA_PLATFORM: offscreen
     steps:
       - uses: actions/checkout@v4
+
+      - name: Системные библиотеки Qt
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libegl1 libgl1 libxkbcommon0 libdbus-1-3 \
+            libfontconfig1 libglib2.0-0
+
       - uses: astral-sh/setup-uv@v5
+
       - name: Установить зависимости
         run: uv sync --frozen
+
       - name: Линтер
         run: uv run ruff check .
+
       - name: Формат
         run: uv run ruff format --check .
+
       - name: Типы
         run: uv run mypy
+
       - name: Тесты
         run: uv run pytest
 
