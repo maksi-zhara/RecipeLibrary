@@ -109,7 +109,9 @@ class MainWindow(QMainWindow):
 
     def open_editor(self, recipe: Recipe) -> RecipeEditorDialog:
         """Открыть диалог редактора; после сохранения обновить список."""
-        controller = RecipeEditorController(self.context.recipes, self.context.drafts, recipe)
+        controller = RecipeEditorController(
+            self.context.recipes, self.context.drafts, recipe, photos=self.context.photos
+        )
         dialog = RecipeEditorDialog(controller, self)
         dialog.accepted.connect(self.controller.refresh)
         dialog.open()

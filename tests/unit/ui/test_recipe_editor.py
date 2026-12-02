@@ -98,6 +98,40 @@ class TestSave:
         assert service.update.call_args.args[0] == 7
 
 
+class TestPhoto:
+    def test_attach_requires_saved_recipe(self, service: MagicMock, drafts: MagicMock) -> None:
+        photos = MagicMock()
+        controller = RecipeEditorController(service, drafts, make_recipe(), photos=photos)
+        with pytest.raises(RuntimeError, match="сохранённому"):
+            controller.attach_photo("/tmp/p.jpg")
+
+    def test_attach_updates_recipe(self, service: MagicMock, drafts: MagicMock) -> None:
+        service.create.return_value = 7
+        photos = MagicMock()
+        photos.attach.return_value = "7.jpg"
+        controller = RecipeEditorController(service, drafts, make_recipe(), photos=photos)
+        controller.save()
+        assert controller.attach_photo("/tmp/p.jpg") == "7.jpg"
+        assert controller.recipe.photo_path == "7.jpg"
+
+    def test_remove_photo_clears_path(self, service: MagicMock, drafts: MagicMock) -> None:
+        service.create.return_value = 7
+        photos = MagicMock()
+        controller = RecipeEditorController(
+            service, drafts, make_recipe(photo_path="7.jpg"), photos=photos
+        )
+        controller.save()
+        controller.remove_photo()
+        photos.remove.assert_called_once_with(7)
+        assert controller.recipe.photo_path is None
+
+    def test_without_photo_service(self, service: MagicMock, drafts: MagicMock) -> None:
+        controller = RecipeEditorController(service, drafts, make_recipe())
+        with pytest.raises(RuntimeError):
+            controller.attach_photo("/tmp/p.jpg")
+        controller.remove_photo()
+
+
 class TestAutosave:
     def test_default_interval(self, controller: RecipeEditorController) -> None:
         assert controller.autosave_interval_ms == AUTOSAVE_INTERVAL_MS == 30_000

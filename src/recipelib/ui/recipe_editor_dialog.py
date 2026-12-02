@@ -6,11 +6,15 @@
 при изменении числа порций.
 """
 
-from PySide6.QtGui import QCloseEvent, QKeySequence, QShortcut, QShowEvent
+from pathlib import Path
+
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QCloseEvent, QKeySequence, QPixmap, QShortcut, QShowEvent
 from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
     QDialogButtonBox,
+    QFileDialog,
     QFormLayout,
     QHBoxLayout,
     QLabel,
@@ -24,6 +28,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from recipelib.domain.photos import PhotoError
 from recipelib.domain.recipe import CATEGORIES, UNITS, Ingredient, Recipe
 from recipelib.domain.scaling import scale_recipe
 from recipelib.ui.editor_fields import (
@@ -36,6 +41,7 @@ from recipelib.ui.editor_fields import (
     parse_tags,
 )
 from recipelib.ui.recipe_editor import RecipeEditorController
+from recipelib.ui.thumbnails import THUMBNAIL_SIZE, load_thumbnail, placeholder_pixmap
 
 INGREDIENT_HEADERS = ("Название", "Количество", "Единица")
 DEFAULT_UNIT = "г"
@@ -49,6 +55,8 @@ class RecipeEditorDialog(QDialog):
         self.controller = controller
         self._base_recipe = controller.recipe
         self._loading = False
+        self._pending_photo: Path | None = None
+        self._photo_removed = False
         self._build_widgets()
         self._build_layout()
         self._connect_signals()
@@ -71,6 +79,11 @@ class RecipeEditorDialog(QDialog):
         self.steps_edit = QPlainTextEdit()
         self.steps_edit.setPlaceholderText("по одному шагу на строку")
         self.note_edit = QPlainTextEdit()
+        self.photo_preview = QLabel()
+        self.photo_preview.setFixedSize(THUMBNAIL_SIZE, THUMBNAIL_SIZE)
+        self.photo_status = QLabel()
+        self.choose_photo_button = QPushButton("Выбрать фото…")
+        self.remove_photo_button = QPushButton("Убрать фото")
         self.errors_label = QLabel()
         self.errors_label.setVisible(False)
         self.errors_label.setWordWrap(True)
@@ -88,6 +101,14 @@ class RecipeEditorDialog(QDialog):
         ingredient_buttons.addWidget(self.remove_ingredient_button)
         ingredients_layout.addLayout(ingredient_buttons)
 
+        photo_box = QWidget()
+        photo_layout = QHBoxLayout(photo_box)
+        photo_layout.setContentsMargins(0, 0, 0, 0)
+        photo_layout.addWidget(self.photo_preview)
+        photo_layout.addWidget(self.photo_status)
+        photo_layout.addWidget(self.choose_photo_button)
+        photo_layout.addWidget(self.remove_photo_button)
+
         form = QFormLayout()
         form.addRow("Название", self.title_edit)
         form.addRow("Категория", self.category_box)
@@ -97,6 +118,7 @@ class RecipeEditorDialog(QDialog):
         form.addRow("Ингредиенты", ingredients_box)
         form.addRow("Шаги", self.steps_edit)
         form.addRow("Заметка", self.note_edit)
+        form.addRow("Фотография", photo_box)
 
         layout = QVBoxLayout(self)
         layout.addLayout(form)
@@ -113,6 +135,8 @@ class RecipeEditorDialog(QDialog):
         self.ingredients_table.itemChanged.connect(self._on_item_changed)
         self.add_ingredient_button.clicked.connect(self.add_ingredient)
         self.remove_ingredient_button.clicked.connect(self.remove_ingredient)
+        self.choose_photo_button.clicked.connect(self.choose_photo_via_dialog)
+        self.remove_photo_button.clicked.connect(self.remove_photo)
         self.undo_shortcut = QShortcut(QKeySequence.StandardKey.Undo, self)
         self.undo_shortcut.activated.connect(self.undo)
         self.redo_shortcut = QShortcut(QKeySequence.StandardKey.Redo, self)
@@ -131,6 +155,9 @@ class RecipeEditorDialog(QDialog):
             self.steps_edit.setPlainText(format_steps(recipe.steps))
             self.note_edit.setPlainText(recipe.note or "")
             self._fill_ingredients(recipe.ingredients)
+            self._pending_photo = None
+            self._photo_removed = False
+            self._update_photo_preview()
         finally:
             self._loading = False
 
@@ -243,6 +270,62 @@ class RecipeEditorDialog(QDialog):
         finally:
             self._loading = False
 
+    def choose_photo(self, path: str | Path) -> None:
+        """Запомнить выбранную фотографию (привяжется при сохранении)."""
+        self._pending_photo = Path(path)
+        self._photo_removed = False
+        self._update_photo_preview()
+
+    def choose_photo_via_dialog(self) -> None:
+        """Выбрать файл фотографии (FR-13)."""
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Фотография рецепта", "", "Изображения (*.jpg *.jpeg *.png)"
+        )
+        if path:
+            self.choose_photo(path)
+
+    def remove_photo(self) -> None:
+        """Отметить фотографию на удаление при сохранении (FR-13)."""
+        self._pending_photo = None
+        self._photo_removed = True
+        self._update_photo_preview()
+
+    def _update_photo_preview(self) -> None:
+        storage = self.controller.photo_storage
+        current = None if self._photo_removed else self.controller.recipe.photo_path
+        if self._pending_photo is not None:
+            pixmap = QPixmap(str(self._pending_photo))
+            if pixmap.isNull():
+                pixmap = placeholder_pixmap()
+            else:
+                pixmap = pixmap.scaled(
+                    THUMBNAIL_SIZE,
+                    THUMBNAIL_SIZE,
+                    Qt.AspectRatioMode.KeepAspectRatio,
+                    Qt.TransformationMode.SmoothTransformation,
+                )
+            self.photo_status.setText(self._pending_photo.name)
+        elif storage is not None and current:
+            pixmap = load_thumbnail(storage, current)
+            self.photo_status.setText(current)
+        else:
+            pixmap = placeholder_pixmap()
+            self.photo_status.setText("нет фотографии")
+        self.photo_preview.setPixmap(pixmap)
+
+    def _apply_photo(self) -> bool:
+        try:
+            if self._pending_photo is not None:
+                self.controller.attach_photo(self._pending_photo)
+                self._pending_photo = None
+            elif self._photo_removed:
+                self.controller.remove_photo()
+            self._photo_removed = False
+        except (PhotoError, RuntimeError) as error:
+            self.show_errors([str(error)])
+            return False
+        return True
+
     def start_autosave(self) -> None:
         """Запустить автосохранение черновика (FR-07)."""
         self.controller.start_autosave()
@@ -273,6 +356,8 @@ class RecipeEditorDialog(QDialog):
             self.show_errors([error.message for error in errors])
             return
         self.controller.save()
+        if not self._apply_photo():
+            return
         self.accept()
 
     def show_errors(self, messages: list[str]) -> None:

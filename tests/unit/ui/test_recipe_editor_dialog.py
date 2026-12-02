@@ -5,9 +5,12 @@ from unittest.mock import MagicMock
 import pytest
 from PySide6.QtWidgets import QComboBox, QDialog
 
+from recipelib.domain.photos import PhotoError
 from recipelib.domain.recipe import Ingredient, Recipe
 from recipelib.ui.recipe_editor import RecipeEditorController
 from recipelib.ui.recipe_editor_dialog import RecipeEditorDialog
+
+JPEG = b"\xff\xd8\xff\xe0" + b"data"
 
 
 def make_recipe(**overrides: object) -> Recipe:
@@ -36,8 +39,13 @@ def drafts() -> MagicMock:
 
 
 @pytest.fixture
-def controller(service: MagicMock, drafts: MagicMock) -> RecipeEditorController:
-    return RecipeEditorController(service, drafts, make_recipe())
+def photos() -> MagicMock:
+    return MagicMock()
+
+
+@pytest.fixture
+def controller(service: MagicMock, drafts: MagicMock, photos: MagicMock) -> RecipeEditorController:
+    return RecipeEditorController(service, drafts, make_recipe(), photos=photos)
 
 
 @pytest.fixture
@@ -199,6 +207,48 @@ class TestIngredients:
         service.create.assert_called_once()
         saved = service.create.call_args.args[0]
         assert saved.ingredients[0].name == "Свёкла"
+
+
+class TestPhoto:
+    def test_choose_photo_shows_name(self, dialog, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        source = tmp_path / "p.jpg"
+        source.write_bytes(JPEG)
+        dialog.choose_photo(source)
+        assert dialog.photo_status.text() == "p.jpg"
+
+    def test_remove_photo_marks_removed(self, dialog) -> None:  # type: ignore[no-untyped-def]
+        dialog.remove_photo()
+        assert dialog.photo_status.text() == "нет фотографии"
+
+    def test_save_attaches_pending_photo(self, dialog, photos: MagicMock, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        source = tmp_path / "p.jpg"
+        source.write_bytes(JPEG)
+        dialog.choose_photo(source)
+        dialog.save()
+        photos.attach.assert_called_once()
+        assert dialog.result() == QDialog.DialogCode.Accepted
+
+    def test_save_removes_photo(self, controller, photos: MagicMock, qtbot) -> None:  # type: ignore[no-untyped-def]
+        controller.edit(make_recipe(photo_path="1.jpg"))
+        dialog = RecipeEditorDialog(controller)
+        qtbot.addWidget(dialog)
+        dialog.remove_photo()
+        dialog.save()
+        photos.remove.assert_called_once()
+
+    def test_invalid_photo_shows_error(self, dialog, photos: MagicMock, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        photos.attach.side_effect = PhotoError("Файл превышает 5 МБ")
+        source = tmp_path / "p.jpg"
+        source.write_bytes(JPEG)
+        dialog.choose_photo(source)
+        dialog.save()
+        assert dialog.errors_label.isHidden() is False
+        assert dialog.result() != QDialog.DialogCode.Accepted
+
+    def test_no_photo_no_calls(self, dialog, photos: MagicMock) -> None:  # type: ignore[no-untyped-def]
+        dialog.save()
+        photos.attach.assert_not_called()
+        photos.remove.assert_not_called()
 
 
 class TestAutosave:
