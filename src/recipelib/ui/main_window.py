@@ -8,11 +8,18 @@ from recipelib.application.transfer_service import ImportSummary
 from recipelib.domain.import_export import DuplicateStrategy
 from recipelib.domain.recipe import Recipe
 from recipelib.ui.bootstrap import AppContext
+from recipelib.ui.recipe_editor import RecipeEditorController
+from recipelib.ui.recipe_editor_dialog import RecipeEditorDialog
 from recipelib.ui.recipe_list_controller import RecipeListController
 from recipelib.ui.recipe_list_model import RecipeListModel
 from recipelib.ui.recipe_list_view import RecipeListView
 
 WINDOW_TITLE = "Библиотека рецептов"
+
+
+def empty_recipe() -> Recipe:
+    """Пустой рецепт для создания нового."""
+    return Recipe(title="", ingredients=[], steps=[])
 
 
 class MainWindow(QMainWindow):
@@ -31,12 +38,29 @@ class MainWindow(QMainWindow):
 
     def _build_menu(self) -> None:
         file_menu = self.menuBar().addMenu("Файл")
+        file_menu.addAction("Новый рецепт…", self.new_recipe)
         file_menu.addAction("Импорт…", self.import_via_dialog)
         file_menu.addAction("Экспорт…", self.export_via_dialog)
         view_menu = self.menuBar().addMenu("Вид")
         view_menu.addAction("Все рецепты", self.show_all)
         view_menu.addAction("Избранное", self.show_favorites)
         view_menu.addAction("Корзина", self.show_trash)
+
+    def open_editor(self, recipe: Recipe) -> RecipeEditorDialog:
+        """Открыть диалог редактора; после сохранения обновить список."""
+        controller = RecipeEditorController(self.context.recipes, self.context.drafts, recipe)
+        dialog = RecipeEditorDialog(controller, self)
+        dialog.accepted.connect(self.controller.refresh)
+        dialog.open()
+        return dialog
+
+    def new_recipe(self) -> RecipeEditorDialog:
+        """Открыть редактор для нового рецепта (FR-01)."""
+        return self.open_editor(empty_recipe())
+
+    def edit_recipe(self, recipe: Recipe) -> RecipeEditorDialog:
+        """Открыть редактор существующего рецепта (FR-07)."""
+        return self.open_editor(recipe)
 
     def show_all(self) -> None:
         """Показать все рецепты (FR-03)."""

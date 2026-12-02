@@ -1,0 +1,112 @@
+"""Тесты диалога редактора рецепта (FR-01, FR-02, FR-07)."""
+
+from unittest.mock import MagicMock
+
+import pytest
+from PySide6.QtWidgets import QDialog
+
+from recipelib.domain.recipe import Ingredient, Recipe
+from recipelib.ui.recipe_editor import RecipeEditorController
+from recipelib.ui.recipe_editor_dialog import RecipeEditorDialog
+
+
+def make_recipe(**overrides: object) -> Recipe:
+    base: dict[str, object] = {
+        "title": "Борщ",
+        "ingredients": [Ingredient(name="Свёкла", amount=200, unit="г")],
+        "steps": ["Нарезать", "Варить"],
+        "category": "Супы",
+        "tags": ["суп"],
+        "cooking_time": 40,
+        "servings": 4,
+        "note": "классика",
+    }
+    base.update(overrides)
+    return Recipe(**base)  # type: ignore[arg-type]
+
+
+@pytest.fixture
+def service() -> MagicMock:
+    return MagicMock()
+
+
+@pytest.fixture
+def controller(service: MagicMock) -> RecipeEditorController:
+    return RecipeEditorController(service, MagicMock(), make_recipe())
+
+
+@pytest.fixture
+def dialog(controller: RecipeEditorController, qtbot):  # type: ignore[no-untyped-def]
+    widget = RecipeEditorDialog(controller)
+    qtbot.addWidget(widget)
+    return widget
+
+
+class TestLoad:
+    def test_title(self, dialog) -> None:  # type: ignore[no-untyped-def]
+        assert dialog.title_edit.text() == "Борщ"
+
+    def test_category(self, dialog) -> None:  # type: ignore[no-untyped-def]
+        assert dialog.category_box.currentText() == "Супы"
+
+    def test_time_and_servings(self, dialog) -> None:  # type: ignore[no-untyped-def]
+        assert dialog.time_edit.text() == "40"
+        assert dialog.servings_spin.value() == 4
+
+    def test_tags_and_steps(self, dialog) -> None:  # type: ignore[no-untyped-def]
+        assert dialog.tags_edit.text() == "суп"
+        assert dialog.steps_edit.toPlainText() == "Нарезать\nВарить"
+
+    def test_ingredients_table(self, dialog) -> None:  # type: ignore[no-untyped-def]
+        assert dialog.ingredients_table.rowCount() == 1
+        assert dialog.ingredients_table.item(0, 0).text() == "Свёкла"
+        assert dialog.ingredients_table.item(0, 1).text() == "200"
+        assert dialog.ingredients_table.item(0, 2).text() == "г"
+
+    def test_missing_time_is_empty(self, controller, qtbot) -> None:  # type: ignore[no-untyped-def]
+        controller.edit(make_recipe(cooking_time=None))
+        dialog = RecipeEditorDialog(controller)
+        qtbot.addWidget(dialog)
+        assert dialog.time_edit.text() == ""
+
+
+class TestToRecipe:
+    def test_round_trip(self, dialog) -> None:  # type: ignore[no-untyped-def]
+        assert dialog.to_recipe() == make_recipe()
+
+    def test_to_taste_amount(self, controller, qtbot) -> None:  # type: ignore[no-untyped-def]
+        controller.edit(make_recipe(ingredients=[Ingredient(name="Соль", amount=None, unit="г")]))
+        dialog = RecipeEditorDialog(controller)
+        qtbot.addWidget(dialog)
+        assert dialog.ingredients_table.item(0, 1).text() == "по вкусу"
+        assert dialog.to_recipe().ingredients[0].amount is None
+
+    def test_empty_note_becomes_none(self, controller, qtbot) -> None:  # type: ignore[no-untyped-def]
+        controller.edit(make_recipe(note=None))
+        dialog = RecipeEditorDialog(controller)
+        qtbot.addWidget(dialog)
+        assert dialog.to_recipe().note is None
+
+
+class TestSave:
+    def test_valid_save_is_accepted(self, dialog, service: MagicMock) -> None:  # type: ignore[no-untyped-def]
+        dialog.save()
+        service.create.assert_called_once()
+        assert dialog.result() == QDialog.DialogCode.Accepted
+
+    def test_empty_title_shows_error(self, dialog, service: MagicMock) -> None:  # type: ignore[no-untyped-def]
+        dialog.title_edit.setText("")
+        dialog.save()
+        service.create.assert_not_called()
+        assert dialog.errors_label.isHidden() is False
+        assert dialog.result() != QDialog.DialogCode.Accepted
+
+    def test_invalid_amount_shows_error(self, dialog, service: MagicMock) -> None:  # type: ignore[no-untyped-def]
+        dialog.ingredients_table.item(0, 1).setText("много")
+        dialog.save()
+        service.create.assert_not_called()
+
+    def test_edited_title_is_saved(self, dialog, service: MagicMock) -> None:  # type: ignore[no-untyped-def]
+        dialog.title_edit.setText("Щи")
+        dialog.save()
+        assert service.create.call_args.args[0].title == "Щи"

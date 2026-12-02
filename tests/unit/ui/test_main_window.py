@@ -85,6 +85,21 @@ class TestActions:
         assert window.attach_photo(make_recipe(id=5), "/tmp/p.jpg") == "5.jpg"
 
 
+class TestEditor:
+    def test_new_recipe_opens_empty_editor(self, window) -> None:  # type: ignore[no-untyped-def]
+        dialog = window.new_recipe()
+        assert dialog.controller.recipe.title == ""
+
+    def test_edit_recipe_loads_values(self, window) -> None:  # type: ignore[no-untyped-def]
+        dialog = window.edit_recipe(make_recipe(title="Борщ"))
+        assert dialog.title_edit.text() == "Борщ"
+
+    def test_accepted_editor_refreshes_list(self, window, context: MagicMock) -> None:  # type: ignore[no-untyped-def]
+        dialog = window.new_recipe()
+        dialog.accept()
+        context.recipes.search.assert_called()
+
+
 class TestTransfer:
     def test_export_writes_file(self, window, context: MagicMock, tmp_path: Path) -> None:
         context.transfers.export_all.return_value = "{}"
