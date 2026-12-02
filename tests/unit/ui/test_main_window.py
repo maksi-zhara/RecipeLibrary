@@ -4,6 +4,7 @@ from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
+from PySide6.QtWidgets import QMessageBox
 
 from recipelib.application.transfer_service import ImportSummary
 from recipelib.domain.recipe import Ingredient, Recipe
@@ -98,6 +99,30 @@ class TestEditor:
         dialog = window.new_recipe()
         dialog.accept()
         context.recipes.search.assert_called()
+
+
+class TestDraftRestore:
+    def test_no_draft_returns_none(self, window, context: MagicMock) -> None:  # type: ignore[no-untyped-def]
+        context.drafts.load.return_value = None
+        assert window.maybe_restore_draft() is None
+
+    def test_accepting_opens_editor(self, window, context: MagicMock, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+        context.drafts.load.return_value = make_recipe()
+        monkeypatch.setattr(
+            "recipelib.ui.main_window.QMessageBox.question",
+            lambda *args, **kwargs: QMessageBox.StandardButton.Yes,
+        )
+        dialog = window.maybe_restore_draft()
+        assert dialog is not None
+
+    def test_declining_clears_draft(self, window, context: MagicMock, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+        context.drafts.load.return_value = make_recipe()
+        monkeypatch.setattr(
+            "recipelib.ui.main_window.QMessageBox.question",
+            lambda *args, **kwargs: QMessageBox.StandardButton.No,
+        )
+        assert window.maybe_restore_draft() is None
+        context.drafts.clear.assert_called_once()
 
 
 class TestTransfer:

@@ -27,6 +27,7 @@ def main() -> int:
     context = build_context(data_directory)
     window = MainWindow(context)
     window.show()
+    window.maybe_restore_draft()
     try:
         return application.exec()
     finally:

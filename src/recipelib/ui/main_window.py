@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from PySide6.QtWidgets import QFileDialog, QMainWindow, QWidget
+from PySide6.QtWidgets import QFileDialog, QMainWindow, QMessageBox, QWidget
 
 from recipelib.application.transfer_service import ImportSummary
 from recipelib.domain.import_export import DuplicateStrategy
@@ -63,6 +63,21 @@ class MainWindow(QMainWindow):
     def edit_recipe(self, recipe: Recipe) -> RecipeEditorDialog:
         """Открыть редактор существующего рецепта (FR-07)."""
         return self.open_editor(recipe)
+
+    def maybe_restore_draft(self) -> RecipeEditorDialog | None:
+        """Предложить восстановить черновик при запуске (FR-07)."""
+        draft = self.context.drafts.load()
+        if draft is None:
+            return None
+        answer = QMessageBox.question(
+            self,
+            "Восстановление черновика",
+            "Найден несохранённый черновик. Восстановить?",
+        )
+        if answer == QMessageBox.StandardButton.Yes:
+            return self.open_editor(draft)
+        self.context.drafts.clear()
+        return None
 
     def show_all(self) -> None:
         """Показать все рецепты (FR-03)."""
